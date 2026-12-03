@@ -18,6 +18,7 @@ import { AutoRefreshOnce } from '@/components/work-orders/AutoRefreshOnce'
 import { Collapsible } from '@/components/ui/Collapsible'
 import { AssignmentsSection } from './AssignmentsSection'
 import { OTRouteSection } from './OTRouteSection'
+import { PartRequestSection } from './PartRequestSection'
 
 export default async function WorkOrderDetailPage({
   params,
@@ -121,6 +122,8 @@ export default async function WorkOrderDetailPage({
     { data: workshopAreas },
     { data: workshopTechs },
     { data: otAreaRoute },
+    { data: otPartRequests },
+    { data: inventoryItemsForRequest },
   ] = await Promise.all([
     tenantId
       ? adminClient.from('tenants').select('gdrive_enabled').eq('id', tenantId).single()
@@ -141,7 +144,43 @@ export default async function WorkOrderDetailPage({
       .select('id, area_id, order, status, started_at, finished_at, notes, area:area_id(id, name, color)')
       .eq('work_order_id', id)
       .order('order', { ascending: true }),
+    adminClient
+      .from('ot_part_request')
+      .select('id, quantity, item_name_free, status, notes, created_at, inventory_item:item_id(id, name, internal_code, unit_of_measure), requester:requested_by(full_name)')
+      .eq('work_order_id', id)
+      .neq('status', 'rejected')
+      .order('created_at', { ascending: false }),
+    tenantId
+      ? adminClient.from('inventory_item').select('id, name, internal_code, unit_of_measure').eq('tenant_id', tenantId).eq('is_active', true).is('deleted_at', null).order('name').limit(200)
+      : Promise.resolve({ data: [] }),
   ])
+
+  // Sesiones de trabajo: totales cerrados + sesiones activas ahora
+  const assignmentIds = (otAssignments ?? []).map((a: any) => a.id)
+  const [{ data: workSessionTotals }, { data: activeSessions }] = await Promise.all([
+    assignmentIds.length > 0
+      ? adminClient
+          .from('ot_work_session')
+          .select('ot_assignment_id, duration_minutes')
+          .in('ot_assignment_id', assignmentIds)
+          .not('ended_at', 'is', null)
+      : Promise.resolve({ data: [] }),
+    assignmentIds.length > 0
+      ? adminClient
+          .from('ot_work_session')
+          .select('ot_assignment_id')
+          .in('ot_assignment_id', assignmentIds)
+          .is('ended_at', null)
+      : Promise.resolve({ data: [] }),
+  ])
+
+  const totalMinutesByAssignment: Record<string, number> = {}
+  for (const s of workSessionTotals ?? []) {
+    totalMinutesByAssignment[s.ot_assignment_id] = (totalMinutesByAssignment[s.ot_assignment_id] ?? 0) + (s.duration_minutes ?? 0)
+  }
+
+  const activeSessionAssignmentIds = new Set((activeSessions ?? []).map((s: any) => s.ot_assignment_id))
+
   const driveEnabled = tenantDrive?.gdrive_enabled ?? false
 
   const canEditAssignments = ['owner','admin','shop_manager','technical_lead','receptionist'].includes(myProfile?.role ?? '')
@@ -510,7 +549,9 @@ export default async function WorkOrderDetailPage({
               availableTechnicians={workshopTechs ?? []}
               assignments={(otAssignments ?? []).map((a: any) => ({
                 ...a,
-                technician: Array.isArray(a.technician) ? a.technician[0] : a.technician,
+                technician:          Array.isArray(a.technician) ? a.technician[0] : a.technician,
+                total_minutes:       totalMinutesByAssignment[a.id] ?? 0,
+                has_active_session:  activeSessionAssignmentIds.has(a.id),
               }))}
               canEdit={canEditAssignments}
             />
@@ -531,6 +572,29 @@ export default async function WorkOrderDetailPage({
               canEdit={canEditAssignments}
             />
           </div>
+
+          {/* Solicitudes de repuesto (mecánico → bodega) */}
+          <PartRequestSection
+            workOrderId={id}
+            pendingRequests={(otPartRequests ?? []).map((pr: any) => ({
+              id: pr.id,
+              quantity: Number(pr.quantity),
+              item_name_free: pr.item_name_free,
+              status: pr.status,
+              notes: pr.notes,
+              created_at: pr.created_at,
+              inventory_item: Array.isArray(pr.inventory_item) ? pr.inventory_item[0] ?? null : pr.inventory_item,
+              requester_name: (Array.isArray(pr.requester) ? pr.requester[0] : pr.requester as any)?.full_name ?? null,
+            }))}
+            inventoryItems={(inventoryItemsForRequest ?? []).map((i: any) => ({
+              id: i.id, name: i.name, internal_code: i.internal_code, unit_of_measure: i.unit_of_measure,
+            }))}
+            assignments={(otAssignments ?? []).map((a: any) => ({
+              id: a.id,
+              area_name: (Array.isArray(a.area) ? a.area[0] : a.area as any)?.name ?? null,
+            }))}
+            currentRole={myProfile?.role ?? ''}
+          />
 
           {/* Repuestos del cliente + Objetos en custodia */}
           {((customerParts ?? []).length > 0 || (custodyItems ?? []).length > 0) && (

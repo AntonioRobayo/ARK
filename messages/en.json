@@ -1330,6 +1330,20 @@
       }
     }
   },
+  "workSessions": {
+    "start": "Start",
+    "pause": "Pause",
+    "accumulated": "accum.",
+    "blocked": "Blocked",
+    "blockPhase": "Block",
+    "unblockPhase": "Unblock",
+    "blockPhaseTitle": "Block phase",
+    "blockPhaseDesc": "Active work sessions will be closed.",
+    "blockReason": "Reason (optional)",
+    "blockReasonPlaceholder": "E.g. Waiting for part...",
+    "blocking": "Blocking...",
+    "confirmBlock": "Block phase"
+  },
   "common": {
     "back": "← Back",
     "save": "Save changes",

@@ -1330,6 +1330,20 @@
       }
     }
   },
+  "workSessions": {
+    "start": "Iniciar",
+    "pause": "Pausar",
+    "accumulated": "acum.",
+    "blocked": "Bloqueado",
+    "blockPhase": "Bloquear",
+    "unblockPhase": "Desbloquear",
+    "blockPhaseTitle": "Bloquear fase",
+    "blockPhaseDesc": "As sessões de trabalho ativas serão encerradas.",
+    "blockReason": "Motivo (opcional)",
+    "blockReasonPlaceholder": "Ex. Aguardando peça...",
+    "blocking": "Bloqueando...",
+    "confirmBlock": "Bloquear fase"
+  },
   "common": {
     "back": "← Voltar",
     "save": "Salvar alterações",

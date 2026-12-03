@@ -152,3 +152,116 @@ export async function completePhase(formData: FormData) {
   revalidatePath(`/work-orders/${workOrderId}`)
   revalidatePath('/taller')
 }
+
+export async function blockPhase(routeId: string, workOrderId: string, reason?: string) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) redirect('/auth/login')
+
+  const adminClient = createAdminClient()
+  const { data: profile } = await adminClient
+    .from('user_profile')
+    .select('tenant_id, role')
+    .eq('id', user.id)
+    .single()
+
+  if (!profile?.tenant_id) return
+  if (!ROUTE_ROLES.includes(profile.role ?? '')) return
+
+  const { data: route } = await adminClient
+    .from('ot_area_route')
+    .select('status')
+    .eq('id', routeId)
+    .eq('tenant_id', profile.tenant_id)
+    .single()
+
+  if (route?.status !== 'active') return
+
+  await adminClient.from('ot_area_route').update({
+    status: 'blocked',
+    notes:  reason || null,
+  }).eq('id', routeId).eq('tenant_id', profile.tenant_id)
+
+  // Cerrar sesiones activas de los assignments de esta fase
+  const { data: assignments } = await adminClient
+    .from('ot_assignment')
+    .select('id')
+    .eq('ot_area_route_id', routeId)
+    .eq('tenant_id', profile.tenant_id)
+
+  if (assignments && assignments.length > 0) {
+    const assignmentIds = assignments.map(a => a.id)
+    const now = new Date()
+    const { data: openSessions } = await adminClient
+      .from('ot_work_session')
+      .select('id, started_at')
+      .in('ot_assignment_id', assignmentIds)
+      .eq('tenant_id', profile.tenant_id)
+      .is('ended_at', null)
+
+    for (const session of openSessions ?? []) {
+      const durationMinutes = Math.max(1, Math.floor(
+        (now.getTime() - new Date(session.started_at).getTime()) / 60000
+      ))
+      await adminClient.from('ot_work_session').update({
+        ended_at:         now.toISOString(),
+        duration_minutes: durationMinutes,
+        auto_closed:      true,
+      }).eq('id', session.id).eq('tenant_id', profile.tenant_id)
+    }
+  }
+
+  await adminClient.from('work_order_event_log').insert({
+    tenant_id:     profile.tenant_id,
+    work_order_id: workOrderId,
+    event_type:    'route_phase_blocked',
+    description:   reason ? `Fase bloqueada: ${reason}` : 'Fase bloqueada',
+    performed_by:  user.id,
+    metadata: { route_id: routeId, reason },
+  })
+
+  revalidatePath(`/work-orders/${workOrderId}`)
+  revalidatePath('/taller')
+}
+
+export async function unblockPhase(routeId: string, workOrderId: string) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) redirect('/auth/login')
+
+  const adminClient = createAdminClient()
+  const { data: profile } = await adminClient
+    .from('user_profile')
+    .select('tenant_id, role')
+    .eq('id', user.id)
+    .single()
+
+  if (!profile?.tenant_id) return
+  if (!ROUTE_ROLES.includes(profile.role ?? '')) return
+
+  const { data: route } = await adminClient
+    .from('ot_area_route')
+    .select('status')
+    .eq('id', routeId)
+    .eq('tenant_id', profile.tenant_id)
+    .single()
+
+  if (route?.status !== 'blocked') return
+
+  await adminClient.from('ot_area_route').update({
+    status: 'active',
+    notes:  null,
+  }).eq('id', routeId).eq('tenant_id', profile.tenant_id)
+
+  await adminClient.from('work_order_event_log').insert({
+    tenant_id:     profile.tenant_id,
+    work_order_id: workOrderId,
+    event_type:    'route_phase_unblocked',
+    description:   'Fase desbloqueada',
+    performed_by:  user.id,
+    metadata: { route_id: routeId },
+  })
+
+  revalidatePath(`/work-orders/${workOrderId}`)
+  revalidatePath('/taller')
+}

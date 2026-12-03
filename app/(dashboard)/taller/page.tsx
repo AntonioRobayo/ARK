@@ -45,7 +45,7 @@ export default async function TallerPage() {
         )
       `)
       .eq('tenant_id', tenantId)
-      .eq('status', 'active'),
+      .in('status', ['active', 'blocked']),
     adminClient
       .from('user_profile')
       .select('id, first_name, last_name, role')
@@ -54,15 +54,57 @@ export default async function TallerPage() {
       .order('first_name'),
   ])
 
-  // Asignaciones de las fases activas
   const activeRouteIds = (activeRoutes ?? []).map(r => r.id)
-  const { data: assignments } = activeRouteIds.length > 0
+
+  const { data: rawAssignments } = activeRouteIds.length > 0
     ? await adminClient
         .from('ot_assignment')
         .select('id, status, ot_area_route_id, technician:technician_id(id, first_name, last_name)')
         .in('ot_area_route_id', activeRouteIds)
         .neq('status', 'done')
     : { data: [] }
+
+  const assignmentIds = (rawAssignments ?? []).map((a: any) => a.id)
+
+  // Sesiones activas (ended_at IS NULL) y totales acumulados
+  const { data: openSessions } = assignmentIds.length > 0
+    ? await adminClient
+        .from('ot_work_session')
+        .select('id, ot_assignment_id, started_at, ended_at, duration_minutes')
+        .in('ot_assignment_id', assignmentIds)
+        .eq('tenant_id', tenantId)
+        .is('ended_at', null)
+    : { data: [] }
+
+  const { data: closedSessions } = assignmentIds.length > 0
+    ? await adminClient
+        .from('ot_work_session')
+        .select('ot_assignment_id, duration_minutes')
+        .in('ot_assignment_id', assignmentIds)
+        .eq('tenant_id', tenantId)
+        .not('ended_at', 'is', null)
+    : { data: [] }
+
+  // Calcular total_minutes acumulado por assignment (sólo sesiones cerradas)
+  const totalByAssignment: Record<string, number> = {}
+  for (const s of closedSessions ?? []) {
+    totalByAssignment[s.ot_assignment_id] = (totalByAssignment[s.ot_assignment_id] ?? 0) + (s.duration_minutes ?? 0)
+  }
+
+  // Indexar sesiones abiertas por assignment
+  const openByAssignment: Record<string, any> = {}
+  for (const s of openSessions ?? []) {
+    openByAssignment[s.ot_assignment_id] = s
+  }
+
+  const assignments = (rawAssignments ?? []).map((a: any) => ({
+    id: a.id,
+    status: a.status,
+    ot_area_route_id: a.ot_area_route_id,
+    technician: Array.isArray(a.technician) ? a.technician[0] ?? null : a.technician,
+    active_session: openByAssignment[a.id] ?? null,
+    total_minutes: totalByAssignment[a.id] ?? 0,
+  }))
 
   const canEdit = ['owner', 'admin', 'shop_manager', 'technical_lead'].includes(profile.role ?? '')
 
@@ -95,12 +137,11 @@ export default async function TallerPage() {
             ...r,
             work_order: Array.isArray(r.work_order) ? r.work_order[0] ?? null : r.work_order,
           }))}
-          assignments={(assignments ?? []).map((a: any) => ({
-            ...a,
-            technician: Array.isArray(a.technician) ? a.technician[0] : a.technician,
-          }))}
+          assignments={assignments}
           availableTechnicians={techs ?? []}
           canEdit={canEdit}
+          currentUserId={user.id}
+          currentUserRole={profile.role ?? ''}
         />
       )}
     </div>

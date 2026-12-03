@@ -1399,6 +1399,20 @@
     "preferredDateTime": "Fecha y hora preferida",
     "additionalNotes": "Notas adicionales (opcional)"
   },
+  "workSessions": {
+    "start": "Iniciar",
+    "pause": "Pausar",
+    "accumulated": "acum.",
+    "blocked": "Bloqueado",
+    "blockPhase": "Bloquear",
+    "unblockPhase": "Desbloquear",
+    "blockPhaseTitle": "Bloquear fase",
+    "blockPhaseDesc": "Se cerrarán las sesiones de trabajo activas.",
+    "blockReason": "Motivo (opcional)",
+    "blockReasonPlaceholder": "Ej. Esperando repuesto...",
+    "blocking": "Bloqueando...",
+    "confirmBlock": "Bloquear fase"
+  },
   "common": {
     "back": "← Volver",
     "save": "Guardar cambios",
