@@ -31,28 +31,34 @@ export default async function InventoryPage({
   const tenantId = profile!.tenant_id
 
   // Build items query before Promise.all so it can run in parallel
+  // inventory_stock embedded via PostgREST join — avoids full-table stock scan
   let itemsQuery = admin
     .from('inventory_item')
-    .select('id, name, type, internal_code, sale_price, cost_price, min_stock, is_active, unit_of_measure')
+    .select('id, name, type, internal_code, sale_price, cost_price, min_stock, is_active, unit_of_measure, inventory_stock(quantity_on_hand,quantity_reserved)')
     .eq('tenant_id', tenantId)
     .is('deleted_at', null)
     .order('name', { ascending: true })
+    .limit(100)
 
   if (q) itemsQuery = itemsQuery.ilike('name', `%${q}%`)
   if (type) itemsQuery = itemsQuery.eq('type', type)
 
-  const [{ data: tenant }, { data: items }, { data: stockRows }] = await Promise.all([
+  const [{ data: tenant }, { data: items }] = await Promise.all([
     admin.from('tenants').select('currency_code').eq('id', tenantId).single(),
     itemsQuery,
-    admin.from('inventory_stock').select('item_id, quantity_on_hand, quantity_reserved').eq('tenant_id', tenantId),
   ])
   const currency = tenant?.currency_code ?? 'COP'
 
   const stockMap: Record<string, { on_hand: number; reserved: number }> = {}
-  for (const row of stockRows ?? []) {
-    if (!stockMap[row.item_id]) stockMap[row.item_id] = { on_hand: 0, reserved: 0 }
-    stockMap[row.item_id].on_hand += row.quantity_on_hand
-    stockMap[row.item_id].reserved += row.quantity_reserved
+  for (const item of items ?? []) {
+    const rows = (item as any).inventory_stock ?? []
+    stockMap[item.id] = rows.reduce(
+      (acc: { on_hand: number; reserved: number }, r: any) => ({
+        on_hand: acc.on_hand + r.quantity_on_hand,
+        reserved: acc.reserved + r.quantity_reserved,
+      }),
+      { on_hand: 0, reserved: 0 }
+    )
   }
 
   const TYPES = ['part', 'product', 'supply', 'tool']

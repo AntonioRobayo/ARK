@@ -50,21 +50,32 @@ export default async function WorkOrdersPage({
     .eq('tenant_id', profile.tenant_id)
     .in('status', activeGroup.statuses)
     .order(sort === 'delivery' ? 'estimated_delivery_at' : 'created_at', { ascending: sort === 'delivery', nullsFirst: false })
+    .limit(50)
 
   if (q) {
     ordersQuery = ordersQuery.or(`number.ilike.%${q}%`)
   }
 
-  // Fetch tab counts + current group in parallel
-  const [{ data: allOrders }, { data: orders }] = await Promise.all([
-    adminClient.from('work_order').select('status').eq('tenant_id', profile.tenant_id),
+  // COUNT per status group (HEAD queries) + current group rows — all in parallel
+  const countQueries = STATUS_GROUPS.map(g =>
+    adminClient
+      .from('work_order')
+      .select('*', { count: 'exact', head: true })
+      .eq('tenant_id', profile.tenant_id)
+      .in('status', g.statuses)
+  )
+
+  const [countResults, { data: orders }] = await Promise.all([
+    Promise.all(countQueries),
     ordersQuery,
   ])
 
-  const groupCounts = STATUS_GROUPS.reduce<Record<string, number>>((acc, g) => {
-    acc[g.key] = (allOrders ?? []).filter(o => g.statuses.includes(o.status)).length
+  const groupCounts = STATUS_GROUPS.reduce<Record<string, number>>((acc, g, i) => {
+    acc[g.key] = countResults[i].count ?? 0
     return acc
   }, {})
+
+  const totalCount = Object.values(groupCounts).reduce((s, n) => s + n, 0)
 
   return (
     <div>
@@ -74,7 +85,7 @@ export default async function WorkOrdersPage({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{t('title')}</h1>
-          <p className="text-sm text-gray-500 mt-0.5">{t('count', { n: (allOrders ?? []).length })}</p>
+          <p className="text-sm text-gray-500 mt-0.5">{t('count', { n: totalCount })}</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex gap-1 bg-gray-100 p-1 rounded-lg text-xs flex-1 sm:flex-none">

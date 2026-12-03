@@ -20,7 +20,8 @@ export async function GET(req: NextRequest) {
 
   const admin = createAdminClient()
 
-  const [{ data: items }, { data: stockRows }, { data: compatRows }] = await Promise.all([
+  // Fetch items + compat in parallel; stock fetched after items to scope by item IDs
+  const [{ data: items }, { data: compatRows }] = await Promise.all([
     admin
       .from('inventory_item')
       .select('id, name, sku, sale_price, unit_of_measure, internal_code')
@@ -30,10 +31,6 @@ export async function GET(req: NextRequest) {
       .or(`name.ilike.%${q}%,sku.ilike.%${q}%,internal_code.ilike.%${q}%`)
       .order('name')
       .limit(limit),
-    admin
-      .from('inventory_stock')
-      .select('item_id, quantity_on_hand, quantity_reserved')
-      .eq('tenant_id', profile.tenant_id),
     // Only fetch compatibility when we have vehicle context
     vehicleBrand
       ? admin
@@ -43,6 +40,14 @@ export async function GET(req: NextRequest) {
           .or(vehicleModel ? `model.ilike.${vehicleModel},model.is.null` : 'model.is.null,model.not.is.null')
       : Promise.resolve({ data: [] as { item_id: string }[] }),
   ])
+
+  const itemIds = (items ?? []).map(i => i.id)
+  const { data: stockRows } = itemIds.length > 0
+    ? await admin
+        .from('inventory_stock')
+        .select('item_id, quantity_on_hand, quantity_reserved')
+        .in('item_id', itemIds)
+    : { data: [] as { item_id: string; quantity_on_hand: number; quantity_reserved: number }[] }
 
   const stockMap: Record<string, number> = {}
   for (const row of stockRows ?? []) {
