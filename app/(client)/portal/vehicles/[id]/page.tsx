@@ -4,6 +4,7 @@ import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
 import { STATUS_LABEL, STATUS_COLOR, formatOtNumber } from '@/lib/work-order-utils'
 import type { WorkOrderStatus } from '@/types/database'
+import { recordCustomerMileage } from './actions'
 
 interface WorkOrderRow {
   id: string
@@ -65,8 +66,8 @@ export default async function VehicleHistoryPage({
   const userCustomerIds = (userCustomers ?? []).map((c: any) => c.id)
   if (userCustomerIds.length === 0) notFound()
 
-  // Fetch vehicle + verify ownership via vehicle_customer in parallel
-  const [{ data: vehicle }, { data: vcLink }] = await Promise.all([
+  // Fetch vehicle + verify ownership + mileage log in parallel
+  const [{ data: vehicle }, { data: vcLink }, { data: mileageLogs }] = await Promise.all([
     adminClient
       .from('vehicle')
       .select('id, plate, brand, model, year, color, vehicle_type, customer_id, soat_expiry_date, tecnomecanica_expiry_date')
@@ -79,6 +80,12 @@ export default async function VehicleHistoryPage({
       .in('customer_id', userCustomerIds)
       .limit(1)
       .maybeSingle(),
+    adminClient
+      .from('vehicle_mileage_log')
+      .select('mileage, recorded_at, source')
+      .eq('vehicle_id', id)
+      .order('recorded_at', { ascending: false })
+      .limit(5),
   ])
 
   if (!vehicle || !vcLink) notFound()
@@ -95,6 +102,10 @@ export default async function VehicleHistoryPage({
 
   const soatAlert = getDocAlert(vRow.soat_expiry_date)
   const tecnoAlert = getDocAlert(vRow.tecnomecanica_expiry_date)
+
+  const logs = mileageLogs ?? []
+  const lastMileage = logs[0]?.mileage ?? null
+  const recordMileageAction = recordCustomerMileage.bind(null, id)
 
   return (
     <div>
@@ -195,6 +206,59 @@ export default async function VehicleHistoryPage({
           </div>
         </div>
       )}
+
+      {/* Kilometraje */}
+      <div className="rounded-2xl border border-gray-200 bg-white p-5 mb-5">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="font-bold text-gray-900 text-base">Kilometraje</h2>
+          {lastMileage !== null && (
+            <span className="text-lg font-bold text-gray-900">
+              {lastMileage.toLocaleString('es-CO')} km
+            </span>
+          )}
+        </div>
+
+        {/* Mileage update form */}
+        <form action={recordMileageAction} className="flex gap-2 mb-4">
+          <input
+            name="mileage"
+            type="number"
+            min={lastMileage !== null ? lastMileage + 1 : 1}
+            step="1"
+            required
+            placeholder={lastMileage !== null ? `Mayor a ${lastMileage.toLocaleString('es-CO')}` : 'ej. 15000'}
+            className="flex-1 px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-orange-300"
+          />
+          <button
+            type="submit"
+            className="px-4 py-2 rounded-xl text-sm font-semibold text-white"
+            style={{ backgroundColor: '#FF7316' }}
+          >
+            Actualizar
+          </button>
+        </form>
+
+        {/* Last 5 entries */}
+        {logs.length > 0 && (
+          <div className="space-y-1.5">
+            {logs.map((log: any, i: number) => (
+              <div key={i} className="flex items-center justify-between text-sm">
+                <span className="text-gray-500">
+                  {new Date(log.recorded_at).toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' })}
+                  <span className="ml-2 text-xs text-gray-400">
+                    {log.source === 'customer' ? 'Cliente' : 'Taller'}
+                  </span>
+                </span>
+                <span className="font-medium text-gray-800">{log.mileage.toLocaleString('es-CO')} km</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {logs.length === 0 && (
+          <p className="text-sm text-gray-400 italic">Sin registros de kilometraje aún.</p>
+        )}
+      </div>
 
       {/* Work orders */}
       <h2 className="font-bold text-gray-900 text-lg mb-4">Historial técnico</h2>

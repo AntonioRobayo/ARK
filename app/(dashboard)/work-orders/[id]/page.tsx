@@ -1,436 +1,327 @@
-'use client'
+import { notFound, redirect } from 'next/navigation'
+import Link from 'next/link'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { createClient } from '@/lib/supabase/server'
+import { STATUS_LABEL, STATUS_COLOR, PRIORITY_LABEL, PRIORITY_COLOR, STATUS_TRANSITIONS } from '@/lib/work-order-utils'
+import type { WorkOrderStatus } from '@/types/database'
+import { changeStatus, addFinding, deleteFinding, notifyReception, notifyCustomerFindings } from './actions'
 
-import { useState, useTransition } from 'react'
-import { useTranslations } from 'next-intl'
-import { createWorkOrder } from '../new/actions'
-
-async function compressImage(file: File, maxW: number, maxH: number, quality: number): Promise<File> {
-  if (!file.type.startsWith('image/') || typeof OffscreenCanvas === 'undefined') return file
-  try {
-    const img = await createImageBitmap(file)
-    const scale = Math.min(1, maxW / img.width, maxH / img.height)
-    const canvas = new OffscreenCanvas(Math.round(img.width * scale), Math.round(img.height * scale))
-    const ctx = canvas.getContext('2d')!
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality })
-    return new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' })
-  } catch {
-    return file
-  }
+function fmt(d: string | null | undefined) {
+  if (!d) return '—'
+  return new Date(d).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
-interface ChecklistItem {
-  id: string
-  label: string
-  is_required: boolean
-  order_index: number
+const SEVERITY_LABEL: Record<string, string> = {
+  minor: 'Menor', moderate: 'Moderado', critical: 'Crítico',
+}
+const SEVERITY_COLOR: Record<string, string> = {
+  minor: 'bg-yellow-50 text-yellow-700 border-yellow-200',
+  moderate: 'bg-orange-50 text-orange-700 border-orange-200',
+  critical: 'bg-red-50 text-red-700 border-red-200',
 }
 
-interface ChecklistTemplate {
-  id: string
-  name: string
-  items: ChecklistItem[]
-}
+export default async function WorkOrderDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>
+  searchParams: Promise<{ error?: string; notified?: string; reception_notified?: string }>
+}) {
+  const { id } = await params
+  const { error, notified, reception_notified } = await searchParams
 
-interface Tech {
-  id: string
-  first_name: string
-  last_name: string
-}
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) redirect('/auth/login')
 
-interface FuelOption { value: string; label: string }
-interface Branch { id: string; name: string }
+  const admin = createAdminClient()
 
-interface CustomerPart {
-  description: string
-  quantity: number
-  condition: string
-  notes: string
-}
+  const [{ data: ot }, { data: profile }] = await Promise.all([
+    admin.from('work_order').select(`
+      id, number, status, priority, reception_mileage, reception_notes,
+      estimated_delivery_at, created_at, reception_notified_at, tenant_id,
+      customer:customer_id(id, first_name, last_name, phone, email),
+      vehicle:vehicle_id(id, plate, brand, model, year),
+      technician:technician_id(id, first_name, last_name)
+    `).eq('id', id).single(),
+    admin.from('user_profile').select('tenant_id').eq('id', user.id).single(),
+  ])
 
-interface Props {
-  customerId: string
-  vehicleId: string
-  appointmentId: string | null
-  currentMileage: number | null
-  techs: Tech[]
-  checklist: ChecklistTemplate | null
-  fuelLevelOptions: FuelOption[]
-  branches: Branch[]
-}
+  if (!ot) notFound()
+  if (ot.tenant_id !== profile?.tenant_id) notFound()
 
-type ChecklistStatus = 'ok' | 'issue' | 'na'
+  const customer   = Array.isArray(ot.customer)   ? ot.customer[0]   : ot.customer as any
+  const vehicle    = Array.isArray(ot.vehicle)     ? ot.vehicle[0]    : ot.vehicle as any
+  const technician = Array.isArray(ot.technician)  ? ot.technician[0] : ot.technician as any
 
-const CONDITION_OPTIONS = [
-  { value: 'new',     label: 'Nuevo' },
-  { value: 'used',    label: 'Usado' },
-  { value: 'damaged', label: 'Dañado' },
-]
+  const [{ data: findings }, { data: quotations }, { data: assignments }, { data: invoice }] = await Promise.all([
+    admin.from('work_order_finding').select('id, description, severity, status, created_at').eq('work_order_id', id).order('created_at'),
+    admin.from('quotation').select('id, status, total, created_at').eq('work_order_id', id).order('created_at', { ascending: false }).limit(3),
+    admin.from('ot_assignment').select('id, area_name, technician:technician_id(first_name, last_name), status').eq('work_order_id', id),
+    admin.from('invoice').select('id, total, paid_amount, status').eq('work_order_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+  ])
 
-export default function ReceptionForm({ customerId, vehicleId, appointmentId, currentMileage, techs, checklist, fuelLevelOptions, branches }: Props) {
-  const t = useTranslations('workOrders')
+  const status = ot.status as WorkOrderStatus
+  const allowedTransitions = STATUS_TRANSITIONS[status] ?? []
 
-  const [isPending, startTransition] = useTransition()
-  const [isCompressing, setIsCompressing] = useState(false)
+  const statusClass  = STATUS_COLOR[status] ?? 'bg-gray-100 text-gray-600'
+  const priorityClass = PRIORITY_COLOR[ot.priority] ?? 'bg-gray-100 text-gray-600'
 
-  const [custodyItems, setCustodyItems] = useState<{ description: string; location: string }[]>([])
-  const [checklistResponses, setChecklistResponses] = useState<Record<string, ChecklistStatus>>({})
-  const [customerParts, setCustomerParts] = useState<CustomerPart[]>([])
-  const [photoCount, setPhotoCount]               = useState(0)
-  const [partsPhotoCount, setPartsPhotoCount]     = useState(0)
-  const [custodyPhotoCount, setCustodyPhotoCount] = useState(0)
-
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    setIsCompressing(true)
-
-    const original = new FormData(e.currentTarget)
-    const newFd    = new FormData()
-
-    // Copy all non-file fields as-is
-    for (const [key, val] of original.entries()) {
-      if (!(val instanceof File)) newFd.append(key, val)
-    }
-
-    // Compress each photo batch before sending
-    for (const fieldName of ['reception_photos', 'repuestos_photos', 'custodia_photos']) {
-      for (const f of original.getAll(fieldName)) {
-        if (f instanceof File && f.size > 0) {
-          const compressed = await compressImage(f, 1920, 1080, 0.82)
-          newFd.append(fieldName, compressed)
-        }
-      }
-    }
-
-    setIsCompressing(false)
-    startTransition(async () => { await createWorkOrder(newFd) })
-  }
-
-  const addCustodyItem = () => {
-    setCustodyItems(prev => [...prev, { description: '', location: '' }])
-  }
-
-  const removeCustodyItem = (index: number) => {
-    setCustodyItems(prev => prev.filter((_, i) => i !== index))
-  }
-
-  const updateCustodyItem = (index: number, field: 'description' | 'location', value: string) => {
-    setCustodyItems(prev => prev.map((item, i) => i === index ? { ...item, [field]: value } : item))
-  }
-
-  const setChecklistItem = (itemId: string, status: ChecklistStatus) => {
-    setChecklistResponses(prev => ({ ...prev, [itemId]: status }))
-  }
-
-  const addCustomerPart = () => setCustomerParts(prev => [...prev, { description: '', quantity: 1, condition: 'new', notes: '' }])
-  const removeCustomerPart = (i: number) => setCustomerParts(prev => prev.filter((_, idx) => idx !== i))
-  const updateCustomerPart = (i: number, field: keyof CustomerPart, value: string | number) =>
-    setCustomerParts(prev => prev.map((p, idx) => idx === i ? { ...p, [field]: value } : p))
-
-  const custodyJson = JSON.stringify(custodyItems.filter(i => i.description.trim()))
-  const checklistJson = checklist
-    ? JSON.stringify({ templateId: checklist.id, responses: checklistResponses })
-    : JSON.stringify(null)
-  const customerPartsJson = JSON.stringify(customerParts.filter(p => p.description.trim()))
+  const pendingFindings = (findings ?? []).filter(f => f.status === 'pending')
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
-      <input type="hidden" name="customer_id" value={customerId} />
-      <input type="hidden" name="vehicle_id" value={vehicleId} />
-      {appointmentId && <input type="hidden" name="appointment_id" value={appointmentId} />}
-      <input type="hidden" name="custody_items" value={custodyJson} />
-      <input type="hidden" name="checklist_data" value={checklistJson} />
-      <input type="hidden" name="customer_parts_data" value={customerPartsJson} />
-      {branches.length === 1 && <input type="hidden" name="branch_id" value={branches[0].id} />}
+    <div className="max-w-3xl space-y-6">
+      {/* Breadcrumb */}
+      <div className="flex items-center gap-2 text-sm text-gray-400">
+        <Link href="/work-orders" className="hover:text-gray-600">Órdenes de Trabajo</Link>
+        <span>/</span>
+        <span className="text-gray-700 font-medium">OT-{ot.number}</span>
+      </div>
 
-      {branches.length > 1 && (
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1.5">Sede</label>
-          <select
-            name="branch_id"
-            required
-            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-white"
-          >
-            <option value="">— Seleccionar sede —</option>
-            {branches.map(b => (
-              <option key={b.id} value={b.id}>{b.name}</option>
-            ))}
-          </select>
+      {/* Alertas */}
+      {error && (
+        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+          {decodeURIComponent(error)}
+        </div>
+      )}
+      {notified === '1' && (
+        <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
+          Hallazgos notificados al cliente por correo.
+        </div>
+      )}
+      {reception_notified === '1' && (
+        <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
+          Correo de recepción enviado al cliente.
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.km')}</label>
-          <input
-            name="reception_mileage"
-            type="number"
-            min="0"
-            defaultValue={currentMileage ?? ''}
-            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
-            placeholder="ej. 12500"
-          />
+      {/* Header de la OT */}
+      <div className="bg-white border border-gray-200 rounded-xl p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">OT-{ot.number}</h1>
+            <p className="text-sm text-gray-500 mt-0.5">Creada {fmt(ot.created_at)}</p>
+          </div>
+          <div className="flex flex-wrap gap-2 items-center">
+            <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${statusClass}`}>
+              {STATUS_LABEL[status]}
+            </span>
+            <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${priorityClass}`}>
+              {PRIORITY_LABEL[ot.priority] ?? ot.priority}
+            </span>
+          </div>
         </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.priority')}</label>
-          <select
-            name="priority"
-            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-white"
-          >
-            <option value="normal">{t('priority.normal')}</option>
-            <option value="high">{t('priority.high')}</option>
-            <option value="urgent">{t('priority.urgent')}</option>
-            <option value="low">{t('priority.low')}</option>
-          </select>
+
+        <div className="grid grid-cols-2 gap-4 text-sm">
+          <div>
+            <p className="text-xs font-medium text-gray-500 mb-0.5">Cliente</p>
+            <Link href={`/customers/${customer?.id}`} className="text-gray-900 hover:underline font-medium">
+              {customer?.first_name} {customer?.last_name}
+            </Link>
+            {customer?.phone && <p className="text-gray-500 text-xs mt-0.5">{customer.phone}</p>}
+          </div>
+          <div>
+            <p className="text-xs font-medium text-gray-500 mb-0.5">Vehículo</p>
+            <Link href={`/vehicles/${vehicle?.id}`} className="text-gray-900 hover:underline font-medium">
+              {vehicle?.plate}
+            </Link>
+            <p className="text-gray-500 text-xs mt-0.5">{[vehicle?.brand, vehicle?.model, vehicle?.year].filter(Boolean).join(' ')}</p>
+          </div>
+          <div>
+            <p className="text-xs font-medium text-gray-500 mb-0.5">Técnico asignado</p>
+            <p className="text-gray-900">{technician ? `${technician.first_name} ${technician.last_name ?? ''}` : '—'}</p>
+          </div>
+          <div>
+            <p className="text-xs font-medium text-gray-500 mb-0.5">Entrega estimada</p>
+            <p className="text-gray-900">{fmt(ot.estimated_delivery_at)}</p>
+          </div>
+          {ot.reception_mileage && (
+            <div>
+              <p className="text-xs font-medium text-gray-500 mb-0.5">Kilometraje recepción</p>
+              <p className="text-gray-900">{Number(ot.reception_mileage).toLocaleString('es-CO')} km</p>
+            </div>
+          )}
+          {ot.reception_notes && (
+            <div className="col-span-2">
+              <p className="text-xs font-medium text-gray-500 mb-0.5">Observaciones de recepción</p>
+              <p className="text-gray-700 text-sm">{ot.reception_notes}</p>
+            </div>
+          )}
+        </div>
+
+        {/* Acciones de email */}
+        <div className="mt-4 flex flex-wrap gap-2 pt-4 border-t border-gray-100">
+          {!ot.reception_notified_at ? (
+            <form action={notifyReception}>
+              <input type="hidden" name="ot_id" value={id} />
+              <button type="submit" className="text-xs px-3 py-1.5 border border-blue-300 text-blue-700 rounded-lg hover:bg-blue-50 transition-colors">
+                Enviar correo de recepción al cliente
+              </button>
+            </form>
+          ) : (
+            <span className="text-xs text-gray-400">Correo de recepción enviado {fmt(ot.reception_notified_at)}</span>
+          )}
+          {pendingFindings.length > 0 && (
+            <form action={notifyCustomerFindings}>
+              <input type="hidden" name="ot_id" value={id} />
+              <button type="submit" className="text-xs px-3 py-1.5 border border-orange-300 text-orange-700 rounded-lg hover:bg-orange-50 transition-colors">
+                Notificar {pendingFindings.length} hallazgo{pendingFindings.length !== 1 ? 's' : ''} al cliente
+              </button>
+            </form>
+          )}
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.fuel')}</label>
-          <select
-            name="fuel_level"
-            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400"
-          >
-            <option value="">— Sin registrar —</option>
-            {fuelLevelOptions.map(opt => (
-              <option key={opt.value} value={opt.value}>{opt.label}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.technician')}</label>
-          <select
-            name="technician_id"
-            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-white"
-          >
-            <option value="">{t('unassigned')}</option>
-            {techs.map(tech => (
-              <option key={tech.id} value={tech.id}>{tech.first_name} {tech.last_name}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.estimatedDelivery')}</label>
-          <input
-            name="estimated_delivery_at"
-            type="datetime-local"
-            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
-          />
-        </div>
-      </div>
-
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.observations')}</label>
-        <textarea
-          name="reception_notes"
-          rows={3}
-          className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 resize-none"
-          placeholder={t('new.observationsPlaceholder')}
-        />
-      </div>
-
-      {/* Fotos de recepción */}
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1.5">
-          Fotos de recepción
-          <span className="ml-1.5 text-xs font-normal text-gray-400">Se incluirán en el correo al cliente</span>
-        </label>
-        <label className="flex items-center gap-3 w-full px-3 py-3 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-slate-400 hover:bg-gray-50 transition-colors">
-          <svg className="w-5 h-5 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-          </svg>
-          <span className="text-sm text-gray-500">
-            {photoCount > 0
-              ? <span className="font-medium text-slate-700">{photoCount} foto{photoCount !== 1 ? 's' : ''} seleccionada{photoCount !== 1 ? 's' : ''}</span>
-              : 'Tomar foto o seleccionar del dispositivo'}
-          </span>
-          <input type="file" name="reception_photos" multiple accept="image/*,video/*" capture="environment" className="sr-only" onChange={e => setPhotoCount(e.target.files?.length ?? 0)} />
-        </label>
-      </div>
-
-      {/* Repuestos del cliente */}
-      <div className="border border-gray-200 rounded-xl p-4">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-semibold text-gray-700">Repuestos del cliente</h3>
-          <button
-            type="button"
-            onClick={addCustomerPart}
-            className="text-xs text-slate-600 hover:text-slate-800 border border-slate-300 rounded px-2 py-1 transition-colors"
-          >
-            + Agregar repuesto
-          </button>
-        </div>
-        {customerParts.length === 0 ? (
-          <p className="text-xs text-gray-400 italic">Sin repuestos registrados.</p>
-        ) : (
-          <div className="space-y-2">
-            {customerParts.map((part, i) => (
-              <div key={i} className="grid grid-cols-[1fr_auto_auto_auto] gap-2 items-start">
-                <input
-                  type="text"
-                  value={part.description}
-                  onChange={e => updateCustomerPart(i, 'description', e.target.value)}
-                  placeholder="Descripción del repuesto"
-                  className="px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-slate-400"
-                />
-                <input
-                  type="number"
-                  value={part.quantity}
-                  min={1}
-                  onChange={e => updateCustomerPart(i, 'quantity', parseInt(e.target.value) || 1)}
-                  className="w-14 px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-slate-400 text-center"
-                />
-                <select
-                  value={part.condition}
-                  onChange={e => updateCustomerPart(i, 'condition', e.target.value)}
-                  className="px-2 py-1.5 border border-gray-300 rounded text-sm bg-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                >
-                  {CONDITION_OPTIONS.map(o => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
+      {/* Cambio de estado */}
+      {allowedTransitions.length > 0 && (
+        <div className="bg-white border border-gray-200 rounded-xl p-5">
+          <h2 className="text-sm font-semibold text-gray-700 mb-3">Cambiar estado</h2>
+          <div className="flex flex-wrap gap-2">
+            {allowedTransitions.map(toStatus => (
+              <form key={toStatus} action={changeStatus}>
+                <input type="hidden" name="ot_id" value={id} />
+                <input type="hidden" name="to_status" value={toStatus} />
                 <button
-                  type="button"
-                  onClick={() => removeCustomerPart(i)}
-                  className="text-red-400 hover:text-red-600 text-sm w-6 h-6 flex items-center justify-center mt-0.5"
+                  type="submit"
+                  className="text-xs px-3 py-1.5 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 hover:border-gray-400 transition-colors"
                 >
-                  ✕
+                  → {STATUS_LABEL[toStatus]}
                 </button>
+              </form>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Diagnóstico / Hallazgos */}
+      <div className="bg-white border border-gray-200 rounded-xl p-5">
+        <h2 className="text-sm font-semibold text-gray-700 mb-3">Diagnóstico — Hallazgos</h2>
+
+        {(findings ?? []).length === 0 ? (
+          <p className="text-xs text-gray-400 italic mb-4">Sin hallazgos registrados.</p>
+        ) : (
+          <div className="space-y-2 mb-4">
+            {findings!.map(f => (
+              <div key={f.id} className={`flex items-start gap-2 p-2.5 rounded-lg border ${SEVERITY_COLOR[f.severity] ?? 'bg-gray-50 border-gray-200'}`}>
+                <span className="text-xs font-medium shrink-0 mt-0.5">{SEVERITY_LABEL[f.severity] ?? f.severity}</span>
+                <p className="text-sm flex-1">{f.description}</p>
+                <span className="text-xs text-gray-400 shrink-0">{f.status === 'pending' ? 'Pendiente' : f.status === 'notified' ? 'Notificado' : 'Aprobado'}</span>
+                {f.status === 'pending' && (
+                  <form action={deleteFinding}>
+                    <input type="hidden" name="finding_id" value={f.id} />
+                    <input type="hidden" name="ot_id" value={id} />
+                    <button type="submit" className="text-red-400 hover:text-red-600 text-xs shrink-0">✕</button>
+                  </form>
+                )}
               </div>
             ))}
           </div>
         )}
 
-        {/* Fotos de repuestos */}
-        <div className="mt-3">
-          <label className="flex items-center gap-3 w-full px-3 py-2.5 border-2 border-dashed border-gray-200 rounded-lg cursor-pointer hover:border-slate-400 hover:bg-gray-50 transition-colors">
-            <svg className="w-4 h-4 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-            <span className="text-xs text-gray-500">
-              {partsPhotoCount > 0
-                ? <span className="font-medium text-slate-700">{partsPhotoCount} foto{partsPhotoCount !== 1 ? 's' : ''} de repuestos</span>
-                : 'Fotos de los repuestos'}
-            </span>
-            <input type="file" name="repuestos_photos" multiple accept="image/*,video/*" capture="environment" className="sr-only" onChange={e => setPartsPhotoCount(e.target.files?.length ?? 0)} />
-          </label>
-        </div>
+        <form action={addFinding} className="flex gap-2">
+          <input type="hidden" name="ot_id" value={id} />
+          <input name="description" type="text" required placeholder="Descripción del hallazgo"
+            className="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400" />
+          <select name="severity" className="px-2 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400">
+            <option value="minor">Menor</option>
+            <option value="moderate" selected>Moderado</option>
+            <option value="critical">Crítico</option>
+          </select>
+          <button type="submit" className="px-3 py-2 bg-slate-700 text-white text-sm rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap">
+            Agregar
+          </button>
+        </form>
       </div>
 
-      {/* Objetos en custodia */}
-      <div className="border border-gray-200 rounded-xl p-4">
+      {/* Cotización */}
+      <div className="bg-white border border-gray-200 rounded-xl p-5">
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-semibold text-gray-700">{t('new.custodyTitle')}</h3>
-          <button
-            type="button"
-            onClick={addCustodyItem}
-            className="text-xs text-slate-600 hover:text-slate-800 border border-slate-300 rounded px-2 py-1 transition-colors"
-          >
-            {t('new.custodyAdd')}
-          </button>
+          <h2 className="text-sm font-semibold text-gray-700">Cotización</h2>
+          <Link href={`/work-orders/${id}/quotation`}
+            className="text-xs px-3 py-1.5 bg-[#FF7316] text-white rounded-lg hover:bg-[#EA580C] transition-colors">
+            {(quotations ?? []).length > 0 ? 'Ver / editar cotización' : 'Crear cotización'}
+          </Link>
         </div>
-        {custodyItems.length === 0 ? (
-          <p className="text-xs text-gray-400 italic">{t('new.custodyEmpty')}</p>
+        {(quotations ?? []).length === 0 ? (
+          <p className="text-xs text-gray-400 italic">Sin cotizaciones.</p>
         ) : (
           <div className="space-y-2">
-            {custodyItems.map((item, i) => (
-              <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center">
-                <input
-                  type="text"
-                  value={item.description}
-                  onChange={e => updateCustodyItem(i, 'description', e.target.value)}
-                  placeholder={t('new.custodyDescPlaceholder')}
-                  className="px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-slate-400"
-                />
-                <input
-                  type="text"
-                  value={item.location}
-                  onChange={e => updateCustodyItem(i, 'location', e.target.value)}
-                  placeholder={t('new.custodyLocPlaceholder')}
-                  className="px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-slate-400"
-                />
-                <button
-                  type="button"
-                  onClick={() => removeCustodyItem(i)}
-                  className="text-red-400 hover:text-red-600 text-sm w-6 h-6 flex items-center justify-center"
-                >
-                  ✕
-                </button>
+            {quotations!.map(q => (
+              <div key={q.id} className="flex items-center justify-between text-sm">
+                <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+                  q.status === 'approved' ? 'bg-green-100 text-green-700' :
+                  q.status === 'sent' ? 'bg-blue-100 text-blue-700' :
+                  'bg-gray-100 text-gray-600'
+                }`}>
+                  {q.status === 'approved' ? 'Aprobada' : q.status === 'sent' ? 'Enviada' : q.status === 'draft' ? 'Borrador' : q.status}
+                </span>
+                <span className="text-gray-900 font-semibold">
+                  {q.total != null ? `$${Number(q.total).toLocaleString('es-CO')}` : '—'}
+                </span>
               </div>
             ))}
           </div>
         )}
-
-        {/* Fotos de custodia */}
-        <div className="mt-3">
-          <label className="flex items-center gap-3 w-full px-3 py-2.5 border-2 border-dashed border-gray-200 rounded-lg cursor-pointer hover:border-slate-400 hover:bg-gray-50 transition-colors">
-            <svg className="w-4 h-4 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-            <span className="text-xs text-gray-500">
-              {custodyPhotoCount > 0
-                ? <span className="font-medium text-slate-700">{custodyPhotoCount} foto{custodyPhotoCount !== 1 ? 's' : ''} de objetos en custodia</span>
-                : 'Fotos de los objetos en custodia'}
-            </span>
-            <input type="file" name="custodia_photos" multiple accept="image/*,video/*" capture="environment" className="sr-only" onChange={e => setCustodyPhotoCount(e.target.files?.length ?? 0)} />
-          </label>
-        </div>
       </div>
 
-      {/* Checklist de recepción */}
-      {checklist && checklist.items.length > 0 && (
-        <div className="border border-gray-200 rounded-xl p-4">
-          <h3 className="text-sm font-semibold text-gray-700 mb-3">{checklist.name}</h3>
-          <div className="space-y-2">
-            {checklist.items.map(item => {
-              const status = checklistResponses[item.id]
-              return (
-                <div key={item.id} className="flex items-center gap-3">
-                  <span className="text-sm text-gray-600 flex-1">
-                    {item.label}
-                    {item.is_required && <span className="text-red-400 ml-1">*</span>}
-                  </span>
-                  <div className="flex gap-1 shrink-0">
-                    {(['ok', 'issue', 'na'] as ChecklistStatus[]).map(s => (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => setChecklistItem(item.id, s)}
-                        className={`text-xs px-2 py-1 rounded border transition-colors ${
-                          status === s
-                            ? s === 'ok'
-                              ? 'bg-green-600 text-white border-green-600'
-                              : s === 'issue'
-                              ? 'bg-amber-500 text-white border-amber-500'
-                              : 'bg-gray-400 text-white border-gray-400'
-                            : 'border-gray-300 text-gray-500 hover:border-gray-400'
-                        }`}
-                      >
-                        {s === 'ok' ? t('new.checkOk') : s === 'issue' ? t('new.checkIssue') : t('new.checkNa')}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
+      {/* Ruta por taller */}
+      <div className="bg-white border border-gray-200 rounded-xl p-5">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-semibold text-gray-700">Ruta por áreas / Técnicos</h2>
+          <Link href={`/work-orders/${id}/quotation`}
+            className="text-xs text-slate-600 hover:underline">
+            Ver detalle →
+          </Link>
         </div>
-      )}
+        {(assignments ?? []).length === 0 ? (
+          <p className="text-xs text-gray-400 italic">Sin asignaciones de área.</p>
+        ) : (
+          <div className="space-y-2">
+            {assignments!.map((a: any) => (
+              <div key={a.id} className="flex items-center justify-between text-sm border border-gray-100 rounded-lg px-3 py-2">
+                <span className="font-medium text-gray-800">{a.area_name}</span>
+                <span className="text-gray-500 text-xs">
+                  {a.technician ? `${a.technician.first_name} ${a.technician.last_name ?? ''}` : 'Sin técnico'}
+                </span>
+                <span className={`text-xs px-2 py-0.5 rounded-full ${a.status === 'completed' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
+                  {a.status === 'completed' ? 'Completado' : a.status === 'in_progress' ? 'En progreso' : 'Pendiente'}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
-      <button
-        type="submit"
-        disabled={isCompressing || isPending}
-        className="w-full bg-[#FF7316] hover:bg-[#EA580C] text-white font-medium py-3 rounded-lg text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-      >
-        {isCompressing ? 'Comprimiendo fotos…' : isPending ? 'Creando orden…' : t('new.create')}
-      </button>
-    </form>
+      {/* Facturación / Pago */}
+      <div className="bg-white border border-gray-200 rounded-xl p-5">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-semibold text-gray-700">Facturación y Pago</h2>
+          <Link href={`/billing/${id}`}
+            className="text-xs px-3 py-1.5 bg-slate-700 text-white rounded-lg hover:bg-slate-800 transition-colors">
+            {invoice ? 'Ver factura' : 'Crear factura / Registrar pago'}
+          </Link>
+        </div>
+        {invoice ? (
+          <div className="text-sm space-y-1">
+            <div className="flex justify-between">
+              <span className="text-gray-500">Total</span>
+              <span className="font-semibold">${Number(invoice.total).toLocaleString('es-CO')}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-500">Pagado</span>
+              <span className="font-semibold text-green-700">${Number(invoice.paid_amount ?? 0).toLocaleString('es-CO')}</span>
+            </div>
+            {Number(invoice.total) - Number(invoice.paid_amount ?? 0) > 0 && (
+              <div className="flex justify-between">
+                <span className="text-gray-500">Saldo</span>
+                <span className="font-semibold text-red-600">${(Number(invoice.total) - Number(invoice.paid_amount ?? 0)).toLocaleString('es-CO')}</span>
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="text-xs text-gray-400 italic">Sin factura creada.</p>
+        )}
+      </div>
+    </div>
   )
 }

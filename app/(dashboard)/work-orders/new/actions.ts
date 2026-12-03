@@ -101,6 +101,18 @@ export async function createWorkOrder(formData: FormData) {
           .or(`current_mileage.is.null,current_mileage.lt.${Number(receptionMileage)}`)
       : Promise.resolve(),
 
+    // Log mileage to vehicle_mileage_log
+    receptionMileage
+      ? adminClient.from('vehicle_mileage_log').insert({
+          vehicle_id:    vehicleId,
+          mileage:       Number(receptionMileage),
+          source:        'workshop',
+          tenant_id:     profile.tenant_id,
+          work_order_id: ot.id,
+          recorded_by:   user.id,
+        })
+      : Promise.resolve(),
+
     // Status log
     adminClient.from('work_order_status_log').insert({
       work_order_id: ot.id,
