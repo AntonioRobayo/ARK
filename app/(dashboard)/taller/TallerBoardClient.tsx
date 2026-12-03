@@ -131,9 +131,9 @@ function AssignTechForm({
       <button
         type="submit"
         disabled={isPending}
-        className="text-sm font-medium px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white rounded-lg transition-colors shrink-0"
+        className="text-sm font-medium px-3 py-1.5 bg-[#FF7316] hover:bg-[#EA580C] disabled:opacity-50 text-white rounded-lg transition-colors shrink-0"
       >
-        {isPending ? '...' : 'Asignar'}
+        {isPending ? 'Asignando...' : 'Asignar'}
       </button>
       <button type="button" onClick={onDone} className="text-sm text-gray-400 hover:text-gray-900 px-1.5">✕</button>
     </form>
@@ -329,7 +329,7 @@ function VehicleCard({
               }}
               className="ml-3 text-xs font-bold bg-white/20 hover:bg-white/30 disabled:opacity-50 px-2.5 py-0.5 rounded transition-colors"
             >
-              {isPending ? '...' : unblocking ? '¿Confirmar?' : 'Desbloquear'}
+              {isPending ? 'Desbloqueando...' : unblocking ? '¿Confirmar?' : 'Desbloquear'}
             </button>
           )}
           {unblocking && !isPending && (

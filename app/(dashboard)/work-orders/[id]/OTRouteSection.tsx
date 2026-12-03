@@ -253,7 +253,7 @@ export function OTRouteSection({
                           disabled={isPending}
                           className="text-xs font-semibold px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white disabled:opacity-50 rounded-lg transition-colors"
                         >
-                          {isPending ? '...' : 'Desbloquear'}
+                          {isPending ? 'Desbloqueando...' : 'Desbloquear'}
                         </button>
                       )}
                       {phase.status === 'pending' && (
@@ -345,9 +345,9 @@ export function OTRouteSection({
                       <button
                         type="submit"
                         disabled={isPending}
-                        className="text-xs font-medium px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white rounded-lg transition-colors"
+                        className="text-xs font-medium px-3 py-1.5 bg-[#FF7316] hover:bg-[#EA580C] disabled:opacity-50 text-white rounded-lg transition-colors"
                       >
-                        {isPending ? '...' : 'Asignar'}
+                        {isPending ? 'Asignando...' : 'Asignar'}
                       </button>
                       <button type="button" onClick={() => setAssigningPhaseId(null)} className="text-xs text-gray-500 hover:text-gray-900 px-2 py-1.5">
                         ✕
@@ -399,9 +399,9 @@ export function OTRouteSection({
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="text-sm font-medium px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white rounded-lg transition-colors"
+                  className="text-sm font-medium px-3 py-1.5 bg-[#FF7316] hover:bg-[#EA580C] disabled:opacity-50 text-white rounded-lg transition-colors"
                 >
-                  {isPending ? '...' : 'Agregar'}
+                  {isPending ? 'Agregando...' : 'Agregar'}
                 </button>
                 <button type="button" onClick={() => setShowAdd(false)} className="text-sm text-gray-500 hover:text-gray-900 px-2 py-1.5">
                   Cancelar

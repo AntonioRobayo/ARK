@@ -213,9 +213,9 @@ export function AssignmentsSection({ workOrderId, assignments, availableTechnici
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="text-sm font-medium px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white rounded-lg transition-colors"
+                  className="text-sm font-medium px-3 py-1.5 bg-[#FF7316] hover:bg-[#EA580C] disabled:opacity-50 text-white rounded-lg transition-colors"
                 >
-                  {isPending ? '...' : 'Asignar'}
+                  {isPending ? 'Asignando...' : 'Asignar'}
                 </button>
                 <button
                   type="button"
