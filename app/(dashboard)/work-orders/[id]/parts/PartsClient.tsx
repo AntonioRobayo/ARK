@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { useTranslations } from 'next-intl'
-import { createWorkOrder } from './actions'
+import { createWorkOrder } from '../../new/actions'
 
 async function compressImage(file: File, maxW: number, maxH: number, quality: number): Promise<File> {
   if (!file.type.startsWith('image/') || typeof OffscreenCanvas === 'undefined') return file

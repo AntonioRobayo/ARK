@@ -368,5 +368,3 @@ export async function releaseReservation(formData: FormData) {
   revalidatePath(`/inventory/${reservation.item_id}`)
 }
 
-export { createWorkOrder } from '../../new/actions'
-

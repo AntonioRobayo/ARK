@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
-import { createVehicle } from './actions'
+import { createVehicle } from '../new/actions'
 import { getTranslations } from 'next-intl/server'
 import { getCatalog } from '@/lib/catalog'
 import { CatalogCombobox } from '@/components/CatalogCombobox'

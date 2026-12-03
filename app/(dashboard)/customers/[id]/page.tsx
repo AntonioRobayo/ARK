@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { createCustomer } from './actions'
+import { createCustomer } from '../new/actions'
 import { getTranslations } from 'next-intl/server'
 import { getCatalog } from '@/lib/catalog'
 import { CatalogCombobox } from '@/components/CatalogCombobox'
