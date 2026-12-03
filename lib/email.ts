@@ -721,6 +721,90 @@ export async function sendOtCancelledEmail({
   await sendEmail({ to, subject: `${otNumber} — Orden cancelada | ${workshopName}`, html })
 }
 
+// ─── Alertas de documentos del vehículo ──────────────────────────────────────
+
+export async function sendSoatAlertEmail({
+  to,
+  customerName,
+  vehiclePlate,
+  expiryDate,
+  daysLeft,
+}: {
+  to: string
+  customerName: string
+  vehiclePlate: string
+  expiryDate: string
+  daysLeft: number
+}) {
+  const isExpired = daysLeft <= 0
+  const fmtDate = new Date(expiryDate).toLocaleDateString('es-CO', { day: '2-digit', month: 'long', year: 'numeric' })
+  const portalUrl = `${process.env.NEXT_PUBLIC_SITE_URL ?? ''}/portal`
+
+  const body = `
+    <p style="margin:0 0 18px;font-size:15px;color:#4B5563;line-height:1.7;">
+      Hola <strong style="color:#1F2937;">${customerName}</strong>, te informamos sobre el estado del SOAT
+      de tu vehículo <strong style="color:#1F2937;">${vehiclePlate.toUpperCase()}</strong>.
+    </p>
+    ${isExpired
+      ? alertBox(`⚠️ El SOAT de tu vehículo <strong>${vehiclePlate.toUpperCase()}</strong> venció el ${fmtDate}. Renuévalo a la brevedad para circular legalmente.`, '#FEF2F2', '#991B1B')
+      : alertBox(`⚠️ El SOAT de tu vehículo <strong>${vehiclePlate.toUpperCase()}</strong> vence el ${fmtDate} (en ${daysLeft} día${daysLeft !== 1 ? 's' : ''}). Te recomendamos renovarlo pronto.`)}
+    ${btnBlock('Ver mis vehículos →', portalUrl)}
+    <p style="margin:0;font-size:12px;color:#9CA3AF;line-height:1.6;">
+      Puedes revisar el estado de tus documentos en cualquier momento desde el portal.
+    </p>
+  `
+
+  const html = arkEmailLayout(isExpired ? 'SOAT vencido' : 'SOAT próximo a vencer', body, '🚨')
+  await sendEmail({
+    to,
+    subject: isExpired
+      ? `⚠️ SOAT vencido — ${vehiclePlate.toUpperCase()}`
+      : `⏰ SOAT vence en ${daysLeft} días — ${vehiclePlate.toUpperCase()}`,
+    html,
+  })
+}
+
+export async function sendTecnoAlertEmail({
+  to,
+  customerName,
+  vehiclePlate,
+  expiryDate,
+  daysLeft,
+}: {
+  to: string
+  customerName: string
+  vehiclePlate: string
+  expiryDate: string
+  daysLeft: number
+}) {
+  const isExpired = daysLeft <= 0
+  const fmtDate = new Date(expiryDate).toLocaleDateString('es-CO', { day: '2-digit', month: 'long', year: 'numeric' })
+  const portalUrl = `${process.env.NEXT_PUBLIC_SITE_URL ?? ''}/portal`
+
+  const body = `
+    <p style="margin:0 0 18px;font-size:15px;color:#4B5563;line-height:1.7;">
+      Hola <strong style="color:#1F2937;">${customerName}</strong>, te informamos sobre la tecnomecánica
+      de tu vehículo <strong style="color:#1F2937;">${vehiclePlate.toUpperCase()}</strong>.
+    </p>
+    ${isExpired
+      ? alertBox(`⚠️ La tecnomecánica de tu vehículo <strong>${vehiclePlate.toUpperCase()}</strong> venció el ${fmtDate}. Realiza la revisión lo antes posible.`, '#FEF2F2', '#991B1B')
+      : alertBox(`⚠️ La tecnomecánica de tu vehículo <strong>${vehiclePlate.toUpperCase()}</strong> vence el ${fmtDate} (en ${daysLeft} día${daysLeft !== 1 ? 's' : ''}). Agenda tu revisión técnico-mecánica pronto.`)}
+    ${btnBlock('Ver mis vehículos →', portalUrl)}
+    <p style="margin:0;font-size:12px;color:#9CA3AF;line-height:1.6;">
+      Puedes revisar el estado de tus documentos en cualquier momento desde el portal.
+    </p>
+  `
+
+  const html = arkEmailLayout(isExpired ? 'Tecnomecánica vencida' : 'Tecnomecánica próxima a vencer', body, '🔧')
+  await sendEmail({
+    to,
+    subject: isExpired
+      ? `⚠️ Tecnomecánica vencida — ${vehiclePlate.toUpperCase()}`
+      : `⏰ Tecnomecánica vence en ${daysLeft} días — ${vehiclePlate.toUpperCase()}`,
+    html,
+  })
+}
+
 // ─── Cotización al cliente ────────────────────────────────────────────────────
 
 export async function sendQuotationEmail({

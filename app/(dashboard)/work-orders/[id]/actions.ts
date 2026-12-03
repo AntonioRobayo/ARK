@@ -126,6 +126,32 @@ export async function changeStatus(formData: FormData) {
     })()
   }
 
+  // Email de listo para retirar al cliente
+  if (toStatus === 'ready_for_delivery') {
+    void (async () => {
+      try {
+        const { data: fullOt } = await adminClient
+          .from('work_order')
+          .select(`number, tenant_id, customer:customer_id(first_name, last_name, email), vehicle:vehicle_id(plate)`)
+          .eq('id', otId).single()
+        if (!fullOt) return
+        const customer = Array.isArray(fullOt.customer) ? fullOt.customer[0] : fullOt.customer
+        const vehicle  = Array.isArray(fullOt.vehicle)  ? fullOt.vehicle[0]  : fullOt.vehicle
+        if (!customer?.email) return
+        const { data: tenant } = await adminClient.from('tenants').select('name').eq('id', fullOt.tenant_id).single()
+        const { sendOtStatusEmail } = await import('@/lib/email')
+        await sendOtStatusEmail({
+          to:          customer.email,
+          customerName: `${customer.first_name} ${customer.last_name ?? ''}`.trim(),
+          otNumber:    String(fullOt.number),
+          status:      '¡Listo para retirar! 🎉',
+          vehiclePlate: vehicle?.plate ?? '',
+          notes:       reason ?? undefined,
+        })
+      } catch { /* email failure should not block status change */ }
+    })()
+  }
+
   // Auto-release active inventory reservations on OT cancel
   if (toStatus === 'cancelled') {
     void (async () => {
