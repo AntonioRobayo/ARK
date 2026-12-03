@@ -182,7 +182,7 @@ export default async function NewInventoryItemPage() {
 
         <button
           type="submit"
-          className="w-full bg-slate-800 hover:bg-slate-700 text-white font-medium py-2.5 rounded-lg transition-colors text-sm"
+          className="w-full bg-[#FF7316] hover:bg-[#EA580C] text-white font-medium py-2.5 rounded-lg transition-colors text-sm"
         >
           {t('new.submit')}
         </button>

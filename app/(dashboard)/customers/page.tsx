@@ -41,7 +41,7 @@ export default async function CustomersPage({
           <h1 className="text-2xl font-bold text-gray-900">{t('title')}</h1>
           <p className="text-sm text-gray-500 mt-0.5">{t('count', { n: customers?.length ?? 0 })}</p>
         </div>
-        <Link href="/customers/new" className="bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
+        <Link href="/customers/new" className="bg-[#FF7316] hover:bg-[#EA580C] text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
           {t('newBtn')}
         </Link>
       </div>
@@ -55,7 +55,7 @@ export default async function CustomersPage({
             className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
             placeholder={t('searchPlaceholder')}
           />
-          <button type="submit" className="px-4 py-2.5 bg-slate-800 text-white text-sm rounded-lg hover:bg-slate-700 transition-colors">
+          <button type="submit" className="px-4 py-2.5 bg-[#FF7316] text-white text-sm rounded-lg hover:bg-[#EA580C] transition-colors">
             {t('search')}
           </button>
         </div>

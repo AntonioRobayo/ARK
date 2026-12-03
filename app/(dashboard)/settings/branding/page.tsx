@@ -115,7 +115,7 @@ export default async function BrandingPage({
         <div className="flex justify-end">
           <button
             type="submit"
-            className="bg-slate-800 hover:bg-slate-700 text-white font-medium px-6 py-2.5 rounded-lg text-sm transition-colors"
+            className="bg-[#FF7316] hover:bg-[#EA580C] text-white font-medium px-6 py-2.5 rounded-lg text-sm transition-colors"
           >
             Guardar cambios
           </button>

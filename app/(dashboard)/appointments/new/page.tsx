@@ -93,7 +93,7 @@ export default async function NewAppointmentPage({
         </div>
 
         <button type="submit"
-          className="w-full bg-slate-800 hover:bg-slate-700 text-white font-medium py-3 rounded-lg text-sm transition-colors">
+          className="w-full bg-[#FF7316] hover:bg-[#EA580C] text-white font-medium py-3 rounded-lg text-sm transition-colors">
           {t('new.submit')}
         </button>
       </form>

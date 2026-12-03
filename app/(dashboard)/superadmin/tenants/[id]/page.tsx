@@ -147,7 +147,7 @@ export default async function TenantDetailPage({
                 <option value="shop_manager">🔧 Gerente</option>
               </select>
               <button type="submit"
-                className="text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-800 text-white hover:bg-slate-700 transition-colors whitespace-nowrap">
+                className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[#FF7316] text-white hover:bg-[#EA580C] transition-colors whitespace-nowrap">
                 Invitar
               </button>
             </form>

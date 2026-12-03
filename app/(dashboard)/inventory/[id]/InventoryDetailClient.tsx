@@ -1,90 +1,57 @@
-'use client'
+import { getTranslations } from 'next-intl/server'
+import Link from 'next/link'
+import { createItem } from '../actions'
+import { getCatalog } from '@/lib/catalog'
+import { CatalogCombobox } from '@/components/CatalogCombobox'
+import { createAdminClient } from '@/lib/supabase/admin'
 
-import { useState, useTransition } from 'react'
-import { adjustStock, toggleItemActive } from '../actions'
-
-interface Movement {
-  id: string
-  movement_type: string
-  quantity: number
-  unit_cost: number | null
-  notes: string | null
-  created_at: string
-  performer: string | null
-}
-
-interface Props {
-  itemId: string
-  itemName: string
-  unit: string
-  isActive: boolean
-  movements: Movement[]
-  movementLabels: Record<string, string>
-}
-
-const MOVEMENT_TYPES = ['purchase', 'adjustment', 'consumption', 'write_off', 'return_to_stock']
-
-export function InventoryDetailClient({ itemId, itemName, unit, isActive, movements, movementLabels }: Props) {
-  const [showAdjust, setShowAdjust] = useState(false)
-  const [isPending, startTransition] = useTransition()
-
-  function handleToggle() {
-    startTransition(() => toggleItemActive(itemId, isActive))
-  }
+export default async function NewInventoryItemPage() {
+  const t = await getTranslations('inventory')
+  const [itemTypes, { data: units }] = await Promise.all([
+    getCatalog('inventory_item_type'),
+    createAdminClient().from('unit_catalog').select('id, key, label_es').eq('is_active', true).order('sort_order'),
+  ])
 
   return (
-    <div className="space-y-4">
-      {/* Actions row */}
-      <div className="flex items-center gap-3">
-        <button
-          onClick={() => setShowAdjust(v => !v)}
-          className="text-sm font-medium px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg transition-colors"
-        >
-          {showAdjust ? 'Cancelar ajuste' : '+ Ajuste de stock'}
-        </button>
-        <button
-          onClick={handleToggle}
-          disabled={isPending}
-          className="text-sm font-medium px-4 py-2 border border-gray-200 hover:bg-gray-50 text-gray-600 rounded-lg transition-colors disabled:opacity-50"
-        >
-          {isActive ? 'Desactivar ítem' : 'Activar ítem'}
-        </button>
+    <div className="max-w-2xl">
+      <div className="flex items-center gap-4 mb-6">
+        <Link href="/inventory" className="text-gray-400 hover:text-gray-600 text-sm">{t('new.back')}</Link>
+        <div className="flex-1 flex items-center justify-between">
+          <h1 className="text-2xl font-bold text-gray-900">{t('new.title')}</h1>
+          <Link href="/inventory/import" className="text-sm text-slate-500 hover:text-slate-700 border border-gray-200 px-3 py-1.5 rounded-lg">
+            Importar CSV
+          </Link>
+        </div>
       </div>
 
-      {/* Adjustment form */}
-      {showAdjust && (
-        <form
-          action={async (fd) => {
-            fd.append('item_id', itemId)
-            await adjustStock(fd)
-            setShowAdjust(false)
-          }}
-          className="bg-white border border-gray-200 rounded-xl p-5 space-y-3"
-        >
-          <h3 className="text-sm font-semibold text-gray-700">Registrar movimiento — {itemName}</h3>
+      <form action={createItem} className="space-y-5">
+        <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
+          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">General</h2>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">{t('new.name')} *</label>
+            <input
+              name="name"
+              required
+              placeholder="Filtro de aceite Honda"
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
+            />
+          </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-gray-500 mb-1">Tipo de movimiento</label>
-              <select
-                name="movement_type"
-                defaultValue="purchase"
-                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300 bg-white"
-              >
-                {MOVEMENT_TYPES.map(t => (
-                  <option key={t} value={t}>{movementLabels[t] ?? t}</option>
-                ))}
-              </select>
+              <label className="block text-sm font-medium text-gray-700 mb-1">SKU <span className="text-gray-400 font-normal">(opcional)</span></label>
+              <input
+                name="sku"
+                placeholder="ej. FILT-ACE-001"
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
+              />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-500 mb-1">Cantidad ({unit})</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('new.internalCode')} <span className="text-gray-400 font-normal">(opcional)</span></label>
               <input
-                type="number"
-                name="quantity"
-                required
-                min="0.01"
-                step="0.01"
-                placeholder="1"
+                name="internal_code"
+                placeholder="REP-001"
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
               />
             </div>
@@ -92,10 +59,66 @@ export function InventoryDetailClient({ itemId, itemName, unit, isActive, moveme
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-gray-500 mb-1">Costo unitario (opcional)</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('new.type')}</label>
+              <CatalogCombobox
+                name="type"
+                options={itemTypes}
+                defaultValue="part"
+                className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300 bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('new.unit')}</label>
+              {units && units.length > 0 ? (
+                <select
+                  name="unit_combo"
+                  defaultValue={`${units[0].id}|${units[0].key}`}
+                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300 bg-white"
+                >
+                  {units.map(u => (
+                    <option key={u.id} value={`${u.id}|${u.key}`}>{u.label_es}</option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  name="unit_text"
+                  defaultValue="und"
+                  placeholder="und, lt, kg..."
+                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
+                />
+              )}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">{t('new.barcode')} <span className="text-gray-400 font-normal">(opcional)</span></label>
+            <input
+              name="barcode"
+              placeholder="7891234567890"
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">{t('new.description')}</label>
+            <textarea
+              name="description"
+              rows={2}
+              placeholder={t('new.descriptionPlaceholder')}
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300 resize-none"
+            />
+          </div>
+        </div>
+
+        <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
+          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Precios</h2>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('new.salePrice')}</label>
               <input
                 type="number"
-                name="unit_cost"
+                name="sale_price"
                 min="0"
                 step="0.01"
                 placeholder="0"
@@ -103,59 +126,67 @@ export function InventoryDetailClient({ itemId, itemName, unit, isActive, moveme
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-500 mb-1">Notas</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('new.cost')}</label>
               <input
-                name="notes"
-                placeholder="Compra proveedor X, ajuste inventario..."
+                type="number"
+                name="cost_price"
+                min="0"
+                step="0.01"
+                placeholder="0"
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
+          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Stock</h2>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('new.minStock')}</label>
+              <input
+                type="number"
+                name="min_stock"
+                defaultValue="0"
+                min="0"
+                step="1"
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Stock inicial</label>
+              <input
+                type="number"
+                name="initial_stock"
+                defaultValue="0"
+                min="0"
+                step="1"
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
               />
             </div>
           </div>
 
-          <button
-            type="submit"
-            className="w-full bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium py-2 rounded-lg transition-colors"
-          >
-            Registrar movimiento
-          </button>
-        </form>
-      )}
-
-      {/* Movement log */}
-      <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-        <div className="px-5 py-3 border-b border-gray-100">
-          <h3 className="text-sm font-semibold text-gray-700">Historial de movimientos</h3>
-        </div>
-        {movements.length === 0 ? (
-          <p className="text-sm text-gray-300 text-center py-8">Sin movimientos registrados</p>
-        ) : (
-          <div className="divide-y divide-gray-50">
-            {movements.map(m => {
-              const isNeg = m.quantity < 0
-              return (
-                <div key={m.id} className="px-5 py-3 flex items-center gap-3">
-                  <span className={`text-lg font-bold w-6 text-center ${isNeg ? 'text-red-400' : 'text-emerald-500'}`}>
-                    {isNeg ? '↓' : '↑'}
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-800">
-                      {movementLabels[m.movement_type] ?? m.movement_type}
-                      {m.notes && <span className="text-gray-400 font-normal"> — {m.notes}</span>}
-                    </p>
-                    <p className="text-xs text-gray-400">
-                      {m.performer && `${m.performer} · `}
-                      {new Date(m.created_at).toLocaleString('es-CO', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                    </p>
-                  </div>
-                  <span className={`text-sm font-bold tabular-nums ${isNeg ? 'text-red-500' : 'text-emerald-600'}`}>
-                    {isNeg ? '' : '+'}{m.quantity} {unit}
-                  </span>
-                </div>
-              )
-            })}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Ubicación física <span className="text-gray-400 font-normal">(opcional)</span>
+            </label>
+            <input
+              name="bin_location"
+              placeholder="ej. Góndola 1, nivel 3, sección A"
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
+            />
+            <p className="text-xs text-gray-400 mt-1">Indica dónde está físicamente guardado este ítem en el almacén.</p>
           </div>
-        )}
-      </div>
+        </div>
+
+        <button
+          type="submit"
+          className="w-full bg-[#FF7316] hover:bg-[#EA580C] text-white font-medium py-2.5 rounded-lg transition-colors text-sm"
+        >
+          {t('new.submit')}
+        </button>
+      </form>
     </div>
   )
 }

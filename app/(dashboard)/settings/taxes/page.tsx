@@ -27,7 +27,7 @@ export default async function TaxRatesPage({
         <h1 className="text-2xl font-bold text-gray-900">{t('taxes.title')}</h1>
         {!showForm && (
           <Link href="/settings/taxes?new=1"
-            className="ml-auto bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
+            className="ml-auto bg-[#FF7316] hover:bg-[#EA580C] text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
             {t('taxes.new')}
           </Link>
         )}
@@ -59,7 +59,7 @@ export default async function TaxRatesPage({
             </div>
             <div className="flex gap-3">
               <button type="submit"
-                className="bg-slate-800 hover:bg-slate-700 text-white font-medium px-5 py-2 rounded-lg text-sm transition-colors">
+                className="bg-[#FF7316] hover:bg-[#EA580C] text-white font-medium px-5 py-2 rounded-lg text-sm transition-colors">
                 {editId ? t('taxes.save') : t('taxes.create')}
               </button>
               <Link href="/settings/taxes"

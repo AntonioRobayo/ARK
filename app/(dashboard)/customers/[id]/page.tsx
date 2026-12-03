@@ -1,128 +1,101 @@
-import { createClient } from '@/lib/supabase/server'
-import { createAdminClient } from '@/lib/supabase/admin'
-import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
-import { STATUS_LABEL, STATUS_COLOR } from '@/lib/work-order-utils'
-import type { WorkOrderStatus } from '@/types/database'
+import { createCustomer } from './actions'
 import { getTranslations } from 'next-intl/server'
+import { getCatalog } from '@/lib/catalog'
+import { CatalogCombobox } from '@/components/CatalogCombobox'
 
-export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/auth/login')
-
-  const adminClient = createAdminClient()
-
-  const [{ data: customer }, { data: vehicles }, { data: orders }] = await Promise.all([
-    adminClient.from('customer').select('*').eq('id', id).single(),
-    adminClient.from('vehicle').select('id, plate, brand, model, year, vehicle_type, current_mileage').eq('customer_id', id).is('deleted_at', null).order('created_at', { ascending: false }),
-    adminClient.from('work_order').select('id, number, status, priority, created_at, vehicle:vehicle_id(plate, brand, model)').eq('customer_id', id).order('created_at', { ascending: false }).limit(10),
-  ])
-
-  if (!customer) notFound()
-
+export default async function NewCustomerPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string; redirect?: string }>
+}) {
+  const { error, redirect: redirectTo } = await searchParams
   const t = await getTranslations('customers')
+  const docTypes = await getCatalog('document_type')
 
   return (
-    <div className="max-w-4xl">
+    <div className="max-w-2xl">
       <div className="flex items-center gap-3 mb-6">
-        <Link href="/customers" className="text-gray-400 hover:text-gray-600 text-sm">{t('detail.back')}</Link>
-        <h1 className="text-2xl font-bold text-gray-900">{customer.first_name} {customer.last_name}</h1>
+        <Link href="/customers" className="text-gray-400 hover:text-gray-600 text-sm">{t('new.back')}</Link>
+        <h1 className="text-2xl font-bold text-gray-900">{t('new.title')}</h1>
       </div>
 
-      <div className="grid grid-cols-3 gap-5">
-        {/* Info */}
-        <div className="col-span-1 space-y-4">
-          <div className="bg-white border border-gray-200 rounded-xl p-4">
-            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">{t('detail.info')}</p>
-            <dl className="space-y-2 text-sm">
-              {customer.id_number && (
-                <div><dt className="text-gray-400 text-xs">{customer.id_type}</dt><dd className="font-medium text-gray-800">{customer.id_number}</dd></div>
-              )}
-              {customer.phone && (
-                <div><dt className="text-gray-400 text-xs">{t('detail.phone')}</dt><dd className="font-medium text-gray-800">{customer.phone}</dd></div>
-              )}
-              {customer.email && (
-                <div><dt className="text-gray-400 text-xs">{t('detail.email')}</dt><dd className="text-gray-600 text-xs">{customer.email}</dd></div>
-              )}
-              {customer.address && (
-                <div><dt className="text-gray-400 text-xs">{t('detail.address')}</dt><dd className="text-gray-600 text-xs">{customer.address}</dd></div>
-              )}
-              {customer.is_credit_enabled && (
-                <div><dt className="text-gray-400 text-xs">{t('detail.credit')}</dt><dd><span className="bg-green-100 text-green-700 text-xs px-2 py-0.5 rounded-full">{t('detail.creditEnabled')}</span></dd></div>
-              )}
-            </dl>
-            {customer.notes && (
-              <div className="mt-3 pt-3 border-t border-gray-100">
-                <p className="text-xs text-gray-400">{t('detail.notes')}</p>
-                <p className="text-xs text-gray-600 mt-1">{customer.notes}</p>
-              </div>
-            )}
-          </div>
+      {error && (
+        <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+          {decodeURIComponent(error)}
+        </div>
+      )}
 
-          <Link href={`/work-orders/new?q=${encodeURIComponent(customer.first_name)}`}
-            className="block w-full text-center bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium py-2.5 rounded-lg transition-colors">
-            {t('detail.newOT')}
-          </Link>
+      <form action={createCustomer} className="space-y-5 bg-white border border-gray-200 rounded-xl p-6">
+        <input type="hidden" name="redirect_to" value={redirectTo ?? ''} />
+
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.firstName')}</label>
+            <input name="first_name" type="text" required
+              className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
+              placeholder={t('new.firstNamePlaceholder')} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.lastName')}</label>
+            <input name="last_name" type="text"
+              className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
+              placeholder={t('new.lastNamePlaceholder')} />
+          </div>
         </div>
 
-        {/* Vehículos + historial */}
-        <div className="col-span-2 space-y-5">
-          <div className="bg-white border border-gray-200 rounded-xl p-4">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">{t('detail.vehicles')}</p>
-              <Link href={`/vehicles/new?customer_id=${id}`} className="text-xs text-slate-600 hover:text-slate-800 font-medium">{t('detail.registerVehicle')}</Link>
-            </div>
-            {!vehicles || vehicles.length === 0 ? (
-              <p className="text-sm text-gray-400 py-3 text-center">{t('detail.noVehicles')}</p>
-            ) : (
-              <div className="space-y-2">
-                {vehicles.map((v: any) => (
-                  <Link key={v.id} href={`/vehicles/${v.id}`}
-                    className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors">
-                    <div>
-                      <span className="font-mono font-bold text-gray-900">{v.plate ?? '—'}</span>
-                      <span className="text-gray-400 text-sm ml-2">{v.brand} {v.model} {v.year}</span>
-                    </div>
-                    <span className="text-xs text-gray-400">{v.current_mileage ? `${v.current_mileage.toLocaleString()} km` : ''}</span>
-                  </Link>
-                ))}
-              </div>
-            )}
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.documentType')}</label>
+            <CatalogCombobox
+              name="id_type"
+              options={[{ value: '', label: t('new.selectDocType') }, ...docTypes]}
+              defaultValue=""
+              placeholder={t('new.selectDocType')}
+              allowCustom={false}
+            />
           </div>
-
-          <div className="bg-white border border-gray-200 rounded-xl p-4">
-            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">{t('detail.latestOrders')}</p>
-            {!orders || orders.length === 0 ? (
-              <p className="text-sm text-gray-400 py-3 text-center">{t('detail.noOrders')}</p>
-            ) : (
-              <table className="w-full text-sm">
-                <tbody>
-                  {orders.map((o: any) => (
-                    <tr key={o.id} className="border-b border-gray-50">
-                      <td className="py-2">
-                        <Link href={`/work-orders/${o.id}`} className="font-mono font-semibold text-slate-800 hover:text-slate-600">
-                          OT-{o.number}
-                        </Link>
-                      </td>
-                      <td className="py-2">
-                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_COLOR[o.status as WorkOrderStatus]}`}>
-                          {STATUS_LABEL[o.status as WorkOrderStatus]}
-                        </span>
-                      </td>
-                      <td className="py-2 text-gray-400 text-xs">{o.vehicle?.plate} — {o.vehicle?.brand} {o.vehicle?.model}</td>
-                      <td className="py-2 text-gray-400 text-xs text-right">
-                        {new Date(o.created_at).toLocaleDateString('es-CO', { day: '2-digit', month: 'short' })}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.documentNumber')}</label>
+            <input name="id_number" type="text"
+              className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
+              placeholder="1234567890" />
           </div>
         </div>
-      </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.phone')}</label>
+            <input name="phone" type="tel"
+              className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
+              placeholder="3001234567" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.email')}</label>
+            <input name="email" type="email"
+              className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
+              placeholder="juan@ejemplo.com" />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.address')}</label>
+          <input name="address" type="text"
+            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
+            placeholder={t('new.addressPlaceholder')} />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.notes')}</label>
+          <textarea name="notes" rows={2}
+            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 resize-none"
+            placeholder={t('new.notesPlaceholder')} />
+        </div>
+
+        <button type="submit" className="w-full bg-[#FF7316] hover:bg-[#EA580C] text-white font-medium py-3 rounded-lg text-sm transition-colors">
+          {t('new.submit')}
+        </button>
+      </form>
     </div>
   )
 }

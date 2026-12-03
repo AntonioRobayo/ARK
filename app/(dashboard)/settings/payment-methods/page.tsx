@@ -35,7 +35,7 @@ export default async function PaymentMethodsPage({
         <h1 className="text-2xl font-bold text-gray-900">{t('paymentMethods.title')}</h1>
         {!showForm && (
           <Link href="/settings/payment-methods?new=1"
-            className="ml-auto bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
+            className="ml-auto bg-[#FF7316] hover:bg-[#EA580C] text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
             {t('paymentMethods.new')}
           </Link>
         )}
@@ -63,7 +63,7 @@ export default async function PaymentMethodsPage({
             </div>
             <div className="flex gap-3">
               <button type="submit"
-                className="bg-slate-800 hover:bg-slate-700 text-white font-medium px-5 py-2 rounded-lg text-sm transition-colors">
+                className="bg-[#FF7316] hover:bg-[#EA580C] text-white font-medium px-5 py-2 rounded-lg text-sm transition-colors">
                 {editId ? t('paymentMethods.save') : t('paymentMethods.create')}
               </button>
               <Link href="/settings/payment-methods"

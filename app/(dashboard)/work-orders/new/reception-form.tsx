@@ -427,7 +427,7 @@ export function ReceptionForm({ customerId, vehicleId, appointmentId, currentMil
       <button
         type="submit"
         disabled={isCompressing || isPending}
-        className="w-full bg-slate-800 hover:bg-slate-700 text-white font-medium py-3 rounded-lg text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+        className="w-full bg-[#FF7316] hover:bg-[#EA580C] text-white font-medium py-3 rounded-lg text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
       >
         {isCompressing ? 'Comprimiendo fotos…' : isPending ? 'Creando orden…' : t('new.create')}
       </button>

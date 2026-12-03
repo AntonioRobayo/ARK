@@ -1,431 +1,436 @@
 'use client'
 
-import { useTransition, useState } from 'react'
-import { addAreaToRoute, removeAreaFromRoute, activateNextPhase, completePhase, blockPhase, unblockPhase } from './route-actions'
-import { addAssignment } from './assignment-actions'
+import { useState, useTransition } from 'react'
+import { useTranslations } from 'next-intl'
+import { createWorkOrder } from './actions'
 
-type Area = { id: string; name: string; color: string }
-type RoutePhase = {
-  id: string
-  area_id: string
-  order: number
-  status: 'pending' | 'active' | 'done' | 'blocked'
-  started_at: string | null
-  finished_at: string | null
-  notes: string | null
-  area: Area | null
+async function compressImage(file: File, maxW: number, maxH: number, quality: number): Promise<File> {
+  if (!file.type.startsWith('image/') || typeof OffscreenCanvas === 'undefined') return file
+  try {
+    const img = await createImageBitmap(file)
+    const scale = Math.min(1, maxW / img.width, maxH / img.height)
+    const canvas = new OffscreenCanvas(Math.round(img.width * scale), Math.round(img.height * scale))
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality })
+    return new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' })
+  } catch {
+    return file
+  }
 }
-type Technician = { id: string; first_name: string; last_name: string; role: string }
-type Assignment = {
+
+interface ChecklistItem {
   id: string
-  status: string
-  ot_area_route_id: string | null
-  technician: { id: string; first_name: string; last_name: string }
-  total_minutes?: number
-  has_active_session?: boolean
+  label: string
+  is_required: boolean
+  order_index: number
+}
+
+interface ChecklistTemplate {
+  id: string
+  name: string
+  items: ChecklistItem[]
+}
+
+interface Tech {
+  id: string
+  first_name: string
+  last_name: string
+}
+
+interface FuelOption { value: string; label: string }
+interface Branch { id: string; name: string }
+
+interface CustomerPart {
+  description: string
+  quantity: number
+  condition: string
+  notes: string
 }
 
 interface Props {
-  workOrderId: string
-  route: RoutePhase[]
-  availableAreas: Area[]
-  availableTechnicians: Technician[]
-  assignments: Assignment[]
-  canEdit: boolean
+  customerId: string
+  vehicleId: string
+  appointmentId: string | null
+  currentMileage: number | null
+  techs: Tech[]
+  checklist: ChecklistTemplate | null
+  fuelLevelOptions: FuelOption[]
+  branches: Branch[]
 }
 
-const PHASE_STATUS: Record<string, { label: string; cls: string }> = {
-  pending:  { label: 'Pendiente',  cls: 'text-gray-500 bg-gray-100' },
-  active:   { label: 'En proceso', cls: 'text-amber-700 bg-amber-50' },
-  done:     { label: 'Completada', cls: 'text-emerald-700 bg-emerald-50' },
-  blocked:  { label: 'Bloqueada',  cls: 'text-red-700 bg-red-50' },
-}
+type ChecklistStatus = 'ok' | 'issue' | 'na'
 
-function formatMinutes(minutes: number): string {
-  if (minutes < 60) return `${minutes}m`
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
-}
+const CONDITION_OPTIONS = [
+  { value: 'new',     label: 'Nuevo' },
+  { value: 'used',    label: 'Usado' },
+  { value: 'damaged', label: 'Dañado' },
+]
 
-function CompletePhaseModal({ routeId, workOrderId, onClose }: {
-  routeId: string; workOrderId: string; onClose: () => void
-}) {
+export function ReceptionForm({ customerId, vehicleId, appointmentId, currentMileage, techs, checklist, fuelLevelOptions, branches }: Props) {
+  const t = useTranslations('workOrders')
+
   const [isPending, startTransition] = useTransition()
-  return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-sm">
-        <h3 className="font-semibold text-gray-900 mb-3">Completar fase</h3>
-        <form
-          onSubmit={e => {
-            e.preventDefault()
-            const fd = new FormData(e.currentTarget)
-            startTransition(async () => { await completePhase(fd); onClose() })
-          }}
-        >
-          <input type="hidden" name="route_id" value={routeId} />
-          <input type="hidden" name="work_order_id" value={workOrderId} />
-          <div className="mb-4">
-            <label className="block text-sm font-medium text-gray-700 mb-1">Notas (opcional)</label>
-            <textarea
-              name="notes"
-              rows={3}
-              placeholder="Qué se realizó, observaciones..."
-              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300 resize-none"
-            />
-          </div>
-          <div className="flex gap-2 justify-end">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 rounded-lg transition-colors">
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={isPending}
-              className="px-4 py-2 text-sm font-medium bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg transition-colors"
-            >
-              {isPending ? 'Guardando...' : 'Completar fase'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  )
-}
+  const [isCompressing, setIsCompressing] = useState(false)
 
-function BlockPhaseModal({ routeId, workOrderId, onClose }: {
-  routeId: string; workOrderId: string; onClose: () => void
-}) {
-  const [isPending, startTransition] = useTransition()
-  return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-sm">
-        <div className="flex items-start gap-3 mb-4">
-          <div className="shrink-0 w-8 h-8 rounded-full bg-red-100 flex items-center justify-center text-red-600 text-sm">
-            ⚠
-          </div>
-          <div>
-            <h3 className="font-semibold text-gray-900">Bloquear fase</h3>
-            <p className="text-sm text-gray-500 mt-0.5">
-              Los técnicos en esta fase serán pausados automáticamente. La fase quedará visible como bloqueada en el tablero.
-            </p>
-          </div>
-        </div>
-        <form
-          onSubmit={e => {
-            e.preventDefault()
-            const fd    = new FormData(e.currentTarget)
-            const reason = (fd.get('reason') as string)?.trim() || undefined
-            startTransition(async () => { await blockPhase(routeId, workOrderId, reason); onClose() })
-          }}
-        >
-          <div className="mb-4">
-            <label className="block text-sm font-medium text-gray-700 mb-1">Motivo del bloqueo</label>
-            <input
-              name="reason"
-              type="text"
-              placeholder="Ej. Esperando repuesto de frenos..."
-              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-200"
-              autoFocus
-            />
-            <p className="text-xs text-gray-400 mt-1">El motivo aparecerá en el tablero para que el equipo esté informado.</p>
-          </div>
-          <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="flex-1 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 border border-gray-200 rounded-lg transition-colors">
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={isPending}
-              className="flex-1 px-4 py-2 text-sm font-medium bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-lg transition-colors"
-            >
-              {isPending ? 'Bloqueando...' : 'Confirmar bloqueo'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  )
-}
+  const [custodyItems, setCustodyItems] = useState<{ description: string; location: string }[]>([])
+  const [checklistResponses, setChecklistResponses] = useState<Record<string, ChecklistStatus>>({})
+  const [customerParts, setCustomerParts] = useState<CustomerPart[]>([])
+  const [photoCount, setPhotoCount]               = useState(0)
+  const [partsPhotoCount, setPartsPhotoCount]     = useState(0)
+  const [custodyPhotoCount, setCustodyPhotoCount] = useState(0)
 
-export function OTRouteSection({
-  workOrderId, route, availableAreas, availableTechnicians, assignments, canEdit,
-}: Props) {
-  const [isPending, startTransition] = useTransition()
-  const [showAdd,         setShowAdd]         = useState(false)
-  const [completingId,    setCompletingId]     = useState<string | null>(null)
-  const [blockingId,      setBlockingId]       = useState<string | null>(null)
-  const [assigningPhaseId, setAssigningPhaseId] = useState<string | null>(null)
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setIsCompressing(true)
 
-  const hasActivePhase   = route.some(r => r.status === 'active')
-  const hasBlockedPhase  = route.some(r => r.status === 'blocked')
-  const hasActiveLike    = hasActivePhase || hasBlockedPhase
+    const original = new FormData(e.currentTarget)
+    const newFd    = new FormData()
 
-  const usedAreaIds    = new Set(route.map(r => r.area_id))
-  const availableToAdd = availableAreas.filter(a => !usedAreaIds.has(a.id))
+    // Copy all non-file fields as-is
+    for (const [key, val] of original.entries()) {
+      if (!(val instanceof File)) newFd.append(key, val)
+    }
+
+    // Compress each photo batch before sending
+    for (const fieldName of ['reception_photos', 'repuestos_photos', 'custodia_photos']) {
+      for (const f of original.getAll(fieldName)) {
+        if (f instanceof File && f.size > 0) {
+          const compressed = await compressImage(f, 1920, 1080, 0.82)
+          newFd.append(fieldName, compressed)
+        }
+      }
+    }
+
+    setIsCompressing(false)
+    startTransition(async () => { await createWorkOrder(newFd) })
+  }
+
+  const addCustodyItem = () => {
+    setCustodyItems(prev => [...prev, { description: '', location: '' }])
+  }
+
+  const removeCustodyItem = (index: number) => {
+    setCustodyItems(prev => prev.filter((_, i) => i !== index))
+  }
+
+  const updateCustodyItem = (index: number, field: 'description' | 'location', value: string) => {
+    setCustodyItems(prev => prev.map((item, i) => i === index ? { ...item, [field]: value } : item))
+  }
+
+  const setChecklistItem = (itemId: string, status: ChecklistStatus) => {
+    setChecklistResponses(prev => ({ ...prev, [itemId]: status }))
+  }
+
+  const addCustomerPart = () => setCustomerParts(prev => [...prev, { description: '', quantity: 1, condition: 'new', notes: '' }])
+  const removeCustomerPart = (i: number) => setCustomerParts(prev => prev.filter((_, idx) => idx !== i))
+  const updateCustomerPart = (i: number, field: keyof CustomerPart, value: string | number) =>
+    setCustomerParts(prev => prev.map((p, idx) => idx === i ? { ...p, [field]: value } : p))
+
+  const custodyJson = JSON.stringify(custodyItems.filter(i => i.description.trim()))
+  const checklistJson = checklist
+    ? JSON.stringify({ templateId: checklist.id, responses: checklistResponses })
+    : JSON.stringify(null)
+  const customerPartsJson = JSON.stringify(customerParts.filter(p => p.description.trim()))
 
   return (
-    <div>
-      {/* Aviso de fase bloqueada sin fase activa */}
-      {hasBlockedPhase && !hasActivePhase && (
-        <div className="mb-3 flex items-start gap-2 bg-red-50 border border-red-200 text-red-700 text-xs px-3 py-2 rounded-lg">
-          <span>⚠</span>
-          <span>Hay una fase bloqueada. Desbloquéala para poder continuar con la ruta.</span>
+    <form onSubmit={handleSubmit} className="space-y-5">
+      <input type="hidden" name="customer_id" value={customerId} />
+      <input type="hidden" name="vehicle_id" value={vehicleId} />
+      {appointmentId && <input type="hidden" name="appointment_id" value={appointmentId} />}
+      <input type="hidden" name="custody_items" value={custodyJson} />
+      <input type="hidden" name="checklist_data" value={checklistJson} />
+      <input type="hidden" name="customer_parts_data" value={customerPartsJson} />
+      {branches.length === 1 && <input type="hidden" name="branch_id" value={branches[0].id} />}
+
+      {branches.length > 1 && (
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">Sede</label>
+          <select
+            name="branch_id"
+            required
+            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-white"
+          >
+            <option value="">— Seleccionar sede —</option>
+            {branches.map(b => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </select>
         </div>
       )}
 
-      {route.length === 0 ? (
-        <p className="text-sm text-gray-400 mb-3">Sin ruta definida.</p>
-      ) : (
-        <div className="space-y-2 mb-3">
-          {route.map((phase, idx) => {
-            const st              = PHASE_STATUS[phase.status] ?? PHASE_STATUS.pending
-            const phaseAssignments = assignments.filter(a => a.ot_area_route_id === phase.id)
-            const isNextPending   = !hasActiveLike && phase.status === 'pending'
-            const isBlocked       = phase.status === 'blocked'
-
-            return (
-              <div
-                key={phase.id}
-                className={`rounded-lg border p-3 ${
-                  phase.status === 'active'
-                    ? 'border-amber-200 bg-amber-50/40'
-                    : phase.status === 'done'
-                    ? 'border-emerald-100 bg-emerald-50/20'
-                    : isBlocked
-                    ? 'border-red-200 bg-red-50/30'
-                    : 'border-gray-100 bg-white'
-                }`}
-              >
-                {/* Header de la fase */}
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs font-bold text-gray-400 w-5 shrink-0 text-right">{idx + 1}.</span>
-                  {phase.area && (
-                    <span
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold px-2 py-0.5 rounded-full"
-                      style={{ backgroundColor: phase.area.color + '20', color: phase.area.color }}
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: phase.area.color }} />
-                      {phase.area.name}
-                    </span>
-                  )}
-                  <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${st.cls}`}>{st.label}</span>
-
-                  {/* Acciones de gestión */}
-                  {canEdit && (
-                    <div className="ml-auto flex items-center gap-1 shrink-0">
-                      {isNextPending && (
-                        <form action={activateNextPhase}>
-                          <input type="hidden" name="route_id" value={phase.id} />
-                          <input type="hidden" name="work_order_id" value={workOrderId} />
-                          <button
-                            type="submit"
-                            className="text-xs font-medium px-2.5 py-1 bg-amber-50 text-amber-700 hover:bg-amber-100 rounded-lg transition-colors"
-                          >
-                            Activar
-                          </button>
-                        </form>
-                      )}
-                      {phase.status === 'active' && (
-                        <>
-                          <button
-                            onClick={() => setAssigningPhaseId(assigningPhaseId === phase.id ? null : phase.id)}
-                            className="text-xs font-medium px-2.5 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg transition-colors"
-                          >
-                            + Técnico
-                          </button>
-                          <button
-                            onClick={() => setCompletingId(phase.id)}
-                            className="text-xs font-semibold px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors"
-                          >
-                            Completar
-                          </button>
-                          {/* Bloquear — separado visualmente, menos prominente */}
-                          <button
-                            onClick={() => setBlockingId(phase.id)}
-                            className="text-xs text-gray-400 hover:text-red-600 px-2 py-1 rounded-lg transition-colors border border-transparent hover:border-red-200 hover:bg-red-50"
-                            title="Bloquear fase"
-                          >
-                            Bloquear
-                          </button>
-                        </>
-                      )}
-                      {isBlocked && (
-                        <button
-                          onClick={() => startTransition(() => unblockPhase(phase.id, workOrderId))}
-                          disabled={isPending}
-                          className="text-xs font-semibold px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white disabled:opacity-50 rounded-lg transition-colors"
-                        >
-                          {isPending ? 'Desbloqueando...' : 'Desbloquear'}
-                        </button>
-                      )}
-                      {phase.status === 'pending' && (
-                        <form action={removeAreaFromRoute}>
-                          <input type="hidden" name="route_id" value={phase.id} />
-                          <input type="hidden" name="work_order_id" value={workOrderId} />
-                          <button
-                            type="submit"
-                            className="text-xs text-gray-400 hover:text-red-500 px-2 py-1 rounded-lg transition-colors"
-                            title="Quitar fase"
-                          >
-                            ✕
-                          </button>
-                        </form>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Timestamps */}
-                {phase.started_at && (
-                  <p className="text-xs text-gray-400 mt-1 ml-7">
-                    Inicio: {new Date(phase.started_at).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' })}
-                    {phase.finished_at && ` → ${new Date(phase.finished_at).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' })}`}
-                  </p>
-                )}
-                {phase.notes && (
-                  <p className="text-xs text-red-600 mt-1 ml-7 font-medium italic">
-                    Motivo: {phase.notes}
-                  </p>
-                )}
-
-                {/* Técnicos en esta fase */}
-                {phaseAssignments.length > 0 && (
-                  <div className="mt-2 ml-7 flex flex-wrap gap-1.5">
-                    {phaseAssignments.map(a => {
-                      const totalMin       = a.total_minutes ?? 0
-                      const isWorking      = a.has_active_session
-                      return (
-                        <span
-                          key={a.id}
-                          className={`inline-flex items-center gap-1.5 text-xs px-2 py-0.5 rounded-full border ${
-                            isWorking
-                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                              : 'bg-white border-gray-200 text-gray-700'
-                          }`}
-                        >
-                          {isWorking && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" title="Trabajando ahora" />
-                          )}
-                          {a.technician.first_name} {a.technician.last_name}
-                          {totalMin > 0 && (
-                            <span className="text-gray-400 ml-0.5">· {formatMinutes(totalMin)}</span>
-                          )}
-                        </span>
-                      )
-                    })}
-                  </div>
-                )}
-
-                {/* Inline: agregar técnico */}
-                {assigningPhaseId === phase.id && canEdit && (
-                  <form
-                    className="mt-2 ml-7 flex gap-2 flex-wrap items-end"
-                    onSubmit={e => {
-                      e.preventDefault()
-                      const fd = new FormData(e.currentTarget)
-                      fd.set('area_id', phase.area_id)
-                      fd.set('ot_area_route_id', phase.id)
-                      startTransition(async () => { await addAssignment(fd); setAssigningPhaseId(null) })
-                    }}
-                  >
-                    <input type="hidden" name="work_order_id" value={workOrderId} />
-                    <input type="hidden" name="ot_area_route_id" value={phase.id} />
-                    <input type="hidden" name="area_id" value={phase.area_id} />
-                    <div className="flex-1 min-w-36">
-                      <select
-                        name="technician_id"
-                        required
-                        className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-300"
-                      >
-                        <option value="">Técnico...</option>
-                        {availableTechnicians.map(t => (
-                          <option key={t.id} value={t.id}>{t.first_name} {t.last_name}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="flex gap-1">
-                      <button
-                        type="submit"
-                        disabled={isPending}
-                        className="text-xs font-medium px-3 py-1.5 bg-[#FF7316] hover:bg-[#EA580C] disabled:opacity-50 text-white rounded-lg transition-colors"
-                      >
-                        {isPending ? 'Asignando...' : 'Asignar'}
-                      </button>
-                      <button type="button" onClick={() => setAssigningPhaseId(null)} className="text-xs text-gray-500 hover:text-gray-900 px-2 py-1.5">
-                        ✕
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </div>
-            )
-          })}
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.km')}</label>
+          <input
+            name="reception_mileage"
+            type="number"
+            min="0"
+            defaultValue={currentMileage ?? ''}
+            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
+            placeholder="ej. 12500"
+          />
         </div>
-      )}
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.priority')}</label>
+          <select
+            name="priority"
+            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-white"
+          >
+            <option value="normal">{t('priority.normal')}</option>
+            <option value="high">{t('priority.high')}</option>
+            <option value="urgent">{t('priority.urgent')}</option>
+            <option value="low">{t('priority.low')}</option>
+          </select>
+        </div>
+      </div>
 
-      {/* Agregar área */}
-      {canEdit && availableToAdd.length > 0 && (
-        <>
-          {!showAdd ? (
-            <button
-              onClick={() => setShowAdd(true)}
-              className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors"
-            >
-              <span className="text-lg leading-none">+</span>
-              Agregar área a la ruta
-            </button>
-          ) : (
-            <form
-              className="flex flex-wrap gap-2 items-end mt-1"
-              onSubmit={e => {
-                e.preventDefault()
-                const fd = new FormData(e.currentTarget)
-                startTransition(async () => { await addAreaToRoute(fd); setShowAdd(false) })
-              }}
-            >
-              <input type="hidden" name="work_order_id" value={workOrderId} />
-              <div className="flex-1 min-w-36">
-                <label className="block text-xs font-medium text-gray-600 mb-1">Área</label>
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.fuel')}</label>
+          <select
+            name="fuel_level"
+            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400"
+          >
+            <option value="">— Sin registrar —</option>
+            {fuelLevelOptions.map(opt => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.technician')}</label>
+          <select
+            name="technician_id"
+            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-white"
+          >
+            <option value="">{t('unassigned')}</option>
+            {techs.map(tech => (
+              <option key={tech.id} value={tech.id}>{tech.first_name} {tech.last_name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.estimatedDelivery')}</label>
+          <input
+            name="estimated_delivery_at"
+            type="datetime-local"
+            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
+          />
+        </div>
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.observations')}</label>
+        <textarea
+          name="reception_notes"
+          rows={3}
+          className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 resize-none"
+          placeholder={t('new.observationsPlaceholder')}
+        />
+      </div>
+
+      {/* Fotos de recepción */}
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1.5">
+          Fotos de recepción
+          <span className="ml-1.5 text-xs font-normal text-gray-400">Se incluirán en el correo al cliente</span>
+        </label>
+        <label className="flex items-center gap-3 w-full px-3 py-3 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-slate-400 hover:bg-gray-50 transition-colors">
+          <svg className="w-5 h-5 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          <span className="text-sm text-gray-500">
+            {photoCount > 0
+              ? <span className="font-medium text-slate-700">{photoCount} foto{photoCount !== 1 ? 's' : ''} seleccionada{photoCount !== 1 ? 's' : ''}</span>
+              : 'Tomar foto o seleccionar del dispositivo'}
+          </span>
+          <input type="file" name="reception_photos" multiple accept="image/*,video/*" capture="environment" className="sr-only" onChange={e => setPhotoCount(e.target.files?.length ?? 0)} />
+        </label>
+      </div>
+
+      {/* Repuestos del cliente */}
+      <div className="border border-gray-200 rounded-xl p-4">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-sm font-semibold text-gray-700">Repuestos del cliente</h3>
+          <button
+            type="button"
+            onClick={addCustomerPart}
+            className="text-xs text-slate-600 hover:text-slate-800 border border-slate-300 rounded px-2 py-1 transition-colors"
+          >
+            + Agregar repuesto
+          </button>
+        </div>
+        {customerParts.length === 0 ? (
+          <p className="text-xs text-gray-400 italic">Sin repuestos registrados.</p>
+        ) : (
+          <div className="space-y-2">
+            {customerParts.map((part, i) => (
+              <div key={i} className="grid grid-cols-[1fr_auto_auto_auto] gap-2 items-start">
+                <input
+                  type="text"
+                  value={part.description}
+                  onChange={e => updateCustomerPart(i, 'description', e.target.value)}
+                  placeholder="Descripción del repuesto"
+                  className="px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-slate-400"
+                />
+                <input
+                  type="number"
+                  value={part.quantity}
+                  min={1}
+                  onChange={e => updateCustomerPart(i, 'quantity', parseInt(e.target.value) || 1)}
+                  className="w-14 px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-slate-400 text-center"
+                />
                 <select
-                  name="area_id"
-                  required
-                  className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-300"
+                  value={part.condition}
+                  onChange={e => updateCustomerPart(i, 'condition', e.target.value)}
+                  className="px-2 py-1.5 border border-gray-300 rounded text-sm bg-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                 >
-                  <option value="">Seleccionar...</option>
-                  {availableToAdd.map(a => (
-                    <option key={a.id} value={a.id}>{a.name}</option>
+                  {CONDITION_OPTIONS.map(o => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
                   ))}
                 </select>
-              </div>
-              <div className="flex gap-1.5">
                 <button
-                  type="submit"
-                  disabled={isPending}
-                  className="text-sm font-medium px-3 py-1.5 bg-[#FF7316] hover:bg-[#EA580C] disabled:opacity-50 text-white rounded-lg transition-colors"
+                  type="button"
+                  onClick={() => removeCustomerPart(i)}
+                  className="text-red-400 hover:text-red-600 text-sm w-6 h-6 flex items-center justify-center mt-0.5"
                 >
-                  {isPending ? 'Agregando...' : 'Agregar'}
-                </button>
-                <button type="button" onClick={() => setShowAdd(false)} className="text-sm text-gray-500 hover:text-gray-900 px-2 py-1.5">
-                  Cancelar
+                  ✕
                 </button>
               </div>
-            </form>
-          )}
-        </>
+            ))}
+          </div>
+        )}
+
+        {/* Fotos de repuestos */}
+        <div className="mt-3">
+          <label className="flex items-center gap-3 w-full px-3 py-2.5 border-2 border-dashed border-gray-200 rounded-lg cursor-pointer hover:border-slate-400 hover:bg-gray-50 transition-colors">
+            <svg className="w-4 h-4 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span className="text-xs text-gray-500">
+              {partsPhotoCount > 0
+                ? <span className="font-medium text-slate-700">{partsPhotoCount} foto{partsPhotoCount !== 1 ? 's' : ''} de repuestos</span>
+                : 'Fotos de los repuestos'}
+            </span>
+            <input type="file" name="repuestos_photos" multiple accept="image/*,video/*" capture="environment" className="sr-only" onChange={e => setPartsPhotoCount(e.target.files?.length ?? 0)} />
+          </label>
+        </div>
+      </div>
+
+      {/* Objetos en custodia */}
+      <div className="border border-gray-200 rounded-xl p-4">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-sm font-semibold text-gray-700">{t('new.custodyTitle')}</h3>
+          <button
+            type="button"
+            onClick={addCustodyItem}
+            className="text-xs text-slate-600 hover:text-slate-800 border border-slate-300 rounded px-2 py-1 transition-colors"
+          >
+            {t('new.custodyAdd')}
+          </button>
+        </div>
+        {custodyItems.length === 0 ? (
+          <p className="text-xs text-gray-400 italic">{t('new.custodyEmpty')}</p>
+        ) : (
+          <div className="space-y-2">
+            {custodyItems.map((item, i) => (
+              <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center">
+                <input
+                  type="text"
+                  value={item.description}
+                  onChange={e => updateCustodyItem(i, 'description', e.target.value)}
+                  placeholder={t('new.custodyDescPlaceholder')}
+                  className="px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-slate-400"
+                />
+                <input
+                  type="text"
+                  value={item.location}
+                  onChange={e => updateCustodyItem(i, 'location', e.target.value)}
+                  placeholder={t('new.custodyLocPlaceholder')}
+                  className="px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-slate-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => removeCustodyItem(i)}
+                  className="text-red-400 hover:text-red-600 text-sm w-6 h-6 flex items-center justify-center"
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Fotos de custodia */}
+        <div className="mt-3">
+          <label className="flex items-center gap-3 w-full px-3 py-2.5 border-2 border-dashed border-gray-200 rounded-lg cursor-pointer hover:border-slate-400 hover:bg-gray-50 transition-colors">
+            <svg className="w-4 h-4 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span className="text-xs text-gray-500">
+              {custodyPhotoCount > 0
+                ? <span className="font-medium text-slate-700">{custodyPhotoCount} foto{custodyPhotoCount !== 1 ? 's' : ''} de objetos en custodia</span>
+                : 'Fotos de los objetos en custodia'}
+            </span>
+            <input type="file" name="custodia_photos" multiple accept="image/*,video/*" capture="environment" className="sr-only" onChange={e => setCustodyPhotoCount(e.target.files?.length ?? 0)} />
+          </label>
+        </div>
+      </div>
+
+      {/* Checklist de recepción */}
+      {checklist && checklist.items.length > 0 && (
+        <div className="border border-gray-200 rounded-xl p-4">
+          <h3 className="text-sm font-semibold text-gray-700 mb-3">{checklist.name}</h3>
+          <div className="space-y-2">
+            {checklist.items.map(item => {
+              const status = checklistResponses[item.id]
+              return (
+                <div key={item.id} className="flex items-center gap-3">
+                  <span className="text-sm text-gray-600 flex-1">
+                    {item.label}
+                    {item.is_required && <span className="text-red-400 ml-1">*</span>}
+                  </span>
+                  <div className="flex gap-1 shrink-0">
+                    {(['ok', 'issue', 'na'] as ChecklistStatus[]).map(s => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setChecklistItem(item.id, s)}
+                        className={`text-xs px-2 py-1 rounded border transition-colors ${
+                          status === s
+                            ? s === 'ok'
+                              ? 'bg-green-600 text-white border-green-600'
+                              : s === 'issue'
+                              ? 'bg-amber-500 text-white border-amber-500'
+                              : 'bg-gray-400 text-white border-gray-400'
+                            : 'border-gray-300 text-gray-500 hover:border-gray-400'
+                        }`}
+                      >
+                        {s === 'ok' ? t('new.checkOk') : s === 'issue' ? t('new.checkIssue') : t('new.checkNa')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
       )}
 
-      {completingId && (
-        <CompletePhaseModal
-          routeId={completingId}
-          workOrderId={workOrderId}
-          onClose={() => setCompletingId(null)}
-        />
-      )}
-      {blockingId && (
-        <BlockPhaseModal
-          routeId={blockingId}
-          workOrderId={workOrderId}
-          onClose={() => setBlockingId(null)}
-        />
-      )}
-    </div>
+      <button
+        type="submit"
+        disabled={isCompressing || isPending}
+        className="w-full bg-[#FF7316] hover:bg-[#EA580C] text-white font-medium py-3 rounded-lg text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+      >
+        {isCompressing ? 'Comprimiendo fotos…' : isPending ? 'Creando orden…' : t('new.create')}
+      </button>
+    </form>
   )
 }

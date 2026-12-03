@@ -184,7 +184,7 @@ export default async function NewWorkOrderPage({
             <p className="text-gray-500 font-medium">{t('new.noVehicles')}</p>
             <Link
               href={`/vehicles/new?customer_id=${customer_id}&redirect=/work-orders/new?customer_id=${customer_id}`}
-              className="mt-3 inline-block text-sm bg-slate-800 text-white px-4 py-2 rounded-lg hover:bg-slate-700 transition-colors"
+              className="mt-3 inline-block text-sm bg-[#FF7316] text-white px-4 py-2 rounded-lg hover:bg-[#EA580C] transition-colors"
             >
               {t('new.registerVehicle')}
             </Link>
@@ -251,7 +251,7 @@ export default async function NewWorkOrderPage({
           />
           <button
             type="submit"
-            className="px-4 py-2.5 bg-slate-800 text-white text-sm rounded-lg hover:bg-slate-700 transition-colors"
+            className="px-4 py-2.5 bg-[#FF7316] text-white text-sm rounded-lg hover:bg-[#EA580C] transition-colors"
           >
             {t('new.search')}
           </button>
@@ -266,7 +266,7 @@ export default async function NewWorkOrderPage({
               <p className="font-medium text-gray-500">{t('new.noResults', { q })}</p>
               <Link
                 href={`/customers/new?redirect=/work-orders/new`}
-                className="mt-3 inline-block text-sm bg-slate-800 text-white px-4 py-2 rounded-lg hover:bg-slate-700 transition-colors"
+                className="mt-3 inline-block text-sm bg-[#FF7316] text-white px-4 py-2 rounded-lg hover:bg-[#EA580C] transition-colors"
               >
                 {t('new.registerCustomer')}
               </Link>

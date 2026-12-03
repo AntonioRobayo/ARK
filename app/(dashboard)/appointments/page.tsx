@@ -66,7 +66,7 @@ export default async function AppointmentsPage({
           <h1 className="text-2xl font-bold text-gray-900">{t('title')}</h1>
           <p className="text-sm text-gray-500 mt-0.5">{t('count', { n: appointments?.length ?? 0 })}</p>
         </div>
-        <Link href="/appointments/new" className="bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
+        <Link href="/appointments/new" className="bg-[#FF7316] hover:bg-[#EA580C] text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
           {t('newBtn')}
         </Link>
       </div>
@@ -146,7 +146,7 @@ export default async function AppointmentsPage({
                   {['scheduled', 'confirmed'].includes(appt.status) && !appt.work_order && (
                     <form action={convertToWorkOrder}>
                       <input type="hidden" name="appointment_id" value={appt.id} />
-                      <button type="submit" className="text-xs bg-slate-800 hover:bg-slate-700 text-white px-2.5 py-1 rounded-lg transition-colors">
+                      <button type="submit" className="text-xs bg-[#FF7316] hover:bg-[#EA580C] text-white px-2.5 py-1 rounded-lg transition-colors">
                         {t('createOT')}
                       </button>
                     </form>

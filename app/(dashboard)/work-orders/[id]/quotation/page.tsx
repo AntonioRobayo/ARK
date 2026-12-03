@@ -1,447 +1,436 @@
-import { createClient } from '@/lib/supabase/server'
-import { createAdminClient } from '@/lib/supabase/admin'
-import { notFound, redirect } from 'next/navigation'
-import { revalidatePath } from 'next/cache'
-import Link from 'next/link'
-import { addQuotationItem, removeQuotationItem, changeQuotationStatus, upsertQuotation, releaseReservation } from './actions'
-import { SubmitButton } from '@/components/ui/SubmitButton'
-import { AddItemForm } from '@/components/quotation/AddItemForm'
-import { getTranslations } from 'next-intl/server'
-import { checkPermission } from '@/lib/permissions'
+'use client'
 
-const STATUS_BADGE: Record<string, string> = {
-  approved: 'bg-emerald-50 text-emerald-600',
-  draft:    'bg-amber-50 text-amber-600',
-  sent:     'bg-blue-50 text-blue-600',
+import { useState, useTransition } from 'react'
+import { useTranslations } from 'next-intl'
+import { createWorkOrder } from './actions'
+
+async function compressImage(file: File, maxW: number, maxH: number, quality: number): Promise<File> {
+  if (!file.type.startsWith('image/') || typeof OffscreenCanvas === 'undefined') return file
+  try {
+    const img = await createImageBitmap(file)
+    const scale = Math.min(1, maxW / img.width, maxH / img.height)
+    const canvas = new OffscreenCanvas(Math.round(img.width * scale), Math.round(img.height * scale))
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality })
+    return new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' })
+  } catch {
+    return file
+  }
 }
-const STATUS_LABEL: Record<string, string> = {
-  approved: 'Aprobada',
-  draft:    'Borrador',
-  sent:     'Enviada',
+
+interface ChecklistItem {
+  id: string
+  label: string
+  is_required: boolean
+  order_index: number
 }
 
-export default async function QuotationPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ id: string }>
-  searchParams: Promise<{ sent?: string }>
-}) {
-  const { id } = await params
-  const { sent } = await searchParams
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/auth/login')
+interface ChecklistTemplate {
+  id: string
+  name: string
+  items: ChecklistItem[]
+}
 
-  const adminClient = createAdminClient()
-  const { data: myProfile } = await adminClient.from('user_profile').select('tenant_id').eq('id', user.id).single()
-  if (!myProfile?.tenant_id) redirect('/superadmin')
+interface Tech {
+  id: string
+  first_name: string
+  last_name: string
+}
 
-  const [{ data: ot }, { data: quotations }, { data: services }, { data: taxRates }, { data: customerParts }, { data: approvedFindings }, canReleaseReservation] = await Promise.all([
-    adminClient.from('work_order')
-      .select('id, number, customer:customer_id(first_name, last_name), vehicle:vehicle_id(plate, brand, model)')
-      .eq('id', id).eq('tenant_id', myProfile.tenant_id).single(),
-    adminClient.from('quotation')
-      .select(`id, number, status, total, subtotal, tax_amount, discount_amount, notes, created_at,
-        quotation_item(id, description, quantity, unit_price, subtotal, item_type, tax_rate_snapshot, discount_pct, customer_response)`)
-      .eq('work_order_id', id)
-      .neq('status', 'cancelled')
-      .order('created_at', { ascending: true }),
-    adminClient.from('service_catalog').select('id, name, base_price, category').eq('tenant_id', myProfile.tenant_id).eq('is_active', true).order('name'),
-    adminClient.from('tax_rate').select('id, name, rate, is_default').eq('tenant_id', myProfile.tenant_id).eq('is_active', true).order('name'),
-    adminClient.from('work_order_customer_part').select('id, description, quantity, condition, notes').eq('work_order_id', id).order('created_at', { ascending: true }),
-    adminClient.from('work_order_finding').select('id, description, severity').eq('work_order_id', id).eq('customer_response', 'approve_quote').order('created_at', { ascending: true }),
-    checkPermission('inventory.release_reservations'),
-  ])
+interface FuelOption { value: string; label: string }
+interface Branch { id: string; name: string }
 
-  if (!ot) notFound()
+interface CustomerPart {
+  description: string
+  quantity: number
+  condition: string
+  notes: string
+}
 
-  // Fetch active reservations for approved quotation items
-  const approvedItemIds = (quotations ?? [])
-    .filter(q => q.status === 'approved')
-    .flatMap(q => (q.quotation_item ?? []).map((i: any) => i.id))
-  const { data: activeReservations } = approvedItemIds.length
-    ? await adminClient
-        .from('inventory_reservation')
-        .select('id, quotation_item_id, quantity_reserved')
-        .in('quotation_item_id', approvedItemIds)
-        .eq('status', 'active')
-    : { data: [] }
-  const reservationByItem: Record<string, { id: string; quantity_reserved: number }> = {}
-  for (const r of activeReservations ?? []) {
-    reservationByItem[r.quotation_item_id] = { id: r.id, quantity_reserved: r.quantity_reserved }
+interface Props {
+  customerId: string
+  vehicleId: string
+  appointmentId: string | null
+  currentMileage: number | null
+  techs: Tech[]
+  checklist: ChecklistTemplate | null
+  fuelLevelOptions: FuelOption[]
+  branches: Branch[]
+}
+
+type ChecklistStatus = 'ok' | 'issue' | 'na'
+
+const CONDITION_OPTIONS = [
+  { value: 'new',     label: 'Nuevo' },
+  { value: 'used',    label: 'Usado' },
+  { value: 'damaged', label: 'Dañado' },
+]
+
+export function ReceptionForm({ customerId, vehicleId, appointmentId, currentMileage, techs, checklist, fuelLevelOptions, branches }: Props) {
+  const t = useTranslations('workOrders')
+
+  const [isPending, startTransition] = useTransition()
+  const [isCompressing, setIsCompressing] = useState(false)
+
+  const [custodyItems, setCustodyItems] = useState<{ description: string; location: string }[]>([])
+  const [checklistResponses, setChecklistResponses] = useState<Record<string, ChecklistStatus>>({})
+  const [customerParts, setCustomerParts] = useState<CustomerPart[]>([])
+  const [photoCount, setPhotoCount]               = useState(0)
+  const [partsPhotoCount, setPartsPhotoCount]     = useState(0)
+  const [custodyPhotoCount, setCustodyPhotoCount] = useState(0)
+
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setIsCompressing(true)
+
+    const original = new FormData(e.currentTarget)
+    const newFd    = new FormData()
+
+    // Copy all non-file fields as-is
+    for (const [key, val] of original.entries()) {
+      if (!(val instanceof File)) newFd.append(key, val)
+    }
+
+    // Compress each photo batch before sending
+    for (const fieldName of ['reception_photos', 'repuestos_photos', 'custodia_photos']) {
+      for (const f of original.getAll(fieldName)) {
+        if (f instanceof File && f.size > 0) {
+          const compressed = await compressImage(f, 1920, 1080, 0.82)
+          newFd.append(fieldName, compressed)
+        }
+      }
+    }
+
+    setIsCompressing(false)
+    startTransition(async () => { await createWorkOrder(newFd) })
   }
 
-  // Auto-create quotation if none exists — skip the empty-state click
-  if (!quotations || quotations.length === 0) {
-    // Count ALL quotations (including cancelled) to avoid reusing numbers
-    const { count } = await adminClient
-      .from('quotation')
-      .select('id', { count: 'exact', head: true })
-      .eq('work_order_id', id)
-    const seq = (count ?? 0) + 1
-    const quotationNumber = `${ot.number}-COT-${seq}`
-    await adminClient.from('quotation').insert({
-      tenant_id:        myProfile.tenant_id,
-      work_order_id:    id,
-      number:           quotationNumber,
-      status:           'draft',
-      subtotal:         0,
-      tax_amount:       0,
-      discount_amount:  0,
-      total:            0,
-      created_by:       user.id,
-    })
-    revalidatePath(`/work-orders/${id}`)
-    redirect(`/work-orders/${id}/quotation`)
+  const addCustodyItem = () => {
+    setCustodyItems(prev => [...prev, { description: '', location: '' }])
   }
 
-  const t = await getTranslations('quotation')
-  const allQuotations = quotations ?? []
-  const activeQuotation = allQuotations.find(q => ['draft', 'sent'].includes(q.status)) ?? null
-  const approvedQuotations = allQuotations.filter(q => q.status === 'approved')
-  const hasAny = allQuotations.length > 0
-  const allApproved = hasAny && !activeQuotation
-  const defaultTax = (taxRates ?? []).find((t: any) => t.is_default)
+  const removeCustodyItem = (index: number) => {
+    setCustodyItems(prev => prev.filter((_, i) => i !== index))
+  }
 
-  // For header display: active quotation takes priority, else most recent
-  const displayQuotation = activeQuotation ?? (allQuotations[allQuotations.length - 1] ?? null)
+  const updateCustodyItem = (index: number, field: 'description' | 'location', value: string) => {
+    setCustodyItems(prev => prev.map((item, i) => i === index ? { ...item, [field]: value } : item))
+  }
+
+  const setChecklistItem = (itemId: string, status: ChecklistStatus) => {
+    setChecklistResponses(prev => ({ ...prev, [itemId]: status }))
+  }
+
+  const addCustomerPart = () => setCustomerParts(prev => [...prev, { description: '', quantity: 1, condition: 'new', notes: '' }])
+  const removeCustomerPart = (i: number) => setCustomerParts(prev => prev.filter((_, idx) => idx !== i))
+  const updateCustomerPart = (i: number, field: keyof CustomerPart, value: string | number) =>
+    setCustomerParts(prev => prev.map((p, idx) => idx === i ? { ...p, [field]: value } : p))
+
+  const custodyJson = JSON.stringify(custodyItems.filter(i => i.description.trim()))
+  const checklistJson = checklist
+    ? JSON.stringify({ templateId: checklist.id, responses: checklistResponses })
+    : JSON.stringify(null)
+  const customerPartsJson = JSON.stringify(customerParts.filter(p => p.description.trim()))
 
   return (
-    <div className="max-w-4xl">
-      {sent === '1' && (
-        <div className="mb-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          <span>✅</span>
-          <span>Cotización enviada al cliente por correo.</span>
+    <form onSubmit={handleSubmit} className="space-y-5">
+      <input type="hidden" name="customer_id" value={customerId} />
+      <input type="hidden" name="vehicle_id" value={vehicleId} />
+      {appointmentId && <input type="hidden" name="appointment_id" value={appointmentId} />}
+      <input type="hidden" name="custody_items" value={custodyJson} />
+      <input type="hidden" name="checklist_data" value={checklistJson} />
+      <input type="hidden" name="customer_parts_data" value={customerPartsJson} />
+      {branches.length === 1 && <input type="hidden" name="branch_id" value={branches[0].id} />}
+
+      {branches.length > 1 && (
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">Sede</label>
+          <select
+            name="branch_id"
+            required
+            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-white"
+          >
+            <option value="">— Seleccionar sede —</option>
+            {branches.map(b => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </select>
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-5">
+      <div className="grid grid-cols-2 gap-4">
         <div>
-          <div className="flex items-center gap-3 mb-1">
-            <Link href={`/work-orders/${id}`} className="text-gray-400 hover:text-gray-600 text-sm">{t('back', { n: ot.number })}</Link>
-            <h1 className="text-2xl font-bold text-gray-900">{t('title')}</h1>
-            {displayQuotation && (
-              <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_BADGE[displayQuotation.status] ?? 'bg-gray-50 text-gray-500'}`}>
-                {STATUS_LABEL[displayQuotation.status] ?? displayQuotation.status}
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-2 text-sm text-gray-500">
-            <span>{ot.number}</span><span>·</span>
-            <span>{(ot.customer as any)?.first_name} {(ot.customer as any)?.last_name}</span><span>·</span>
-            <span className="font-mono">{(ot.vehicle as any)?.plate}</span>
-            <span>{(ot.vehicle as any)?.brand} {(ot.vehicle as any)?.model}</span>
-          </div>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.km')}</label>
+          <input
+            name="reception_mileage"
+            type="number"
+            min="0"
+            defaultValue={currentMileage ?? ''}
+            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
+            placeholder="ej. 12500"
+          />
         </div>
-
-        {/* Action buttons */}
-        <div className="flex items-center gap-2 shrink-0">
-          {activeQuotation?.status === 'draft' && (
-            <form action={changeQuotationStatus}>
-              <input type="hidden" name="quotation_id" value={activeQuotation.id} />
-              <input type="hidden" name="work_order_id" value={id} />
-              <input type="hidden" name="status" value="sent" />
-              <SubmitButton pendingLabel="Enviando…" className="flex items-center gap-1.5 border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs px-3 py-1.5 rounded-lg font-medium transition-colors disabled:opacity-50">
-                ✉️ Enviar cotización
-              </SubmitButton>
-            </form>
-          )}
-          {activeQuotation?.status === 'sent' && (
-            <form action={changeQuotationStatus}>
-              <input type="hidden" name="quotation_id" value={activeQuotation.id} />
-              <input type="hidden" name="work_order_id" value={id} />
-              <input type="hidden" name="status" value="approved" />
-              <SubmitButton pendingLabel="Aprobando…" className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-3 py-1.5 rounded-lg font-medium transition-colors disabled:opacity-50">
-                {t('approve')}
-              </SubmitButton>
-            </form>
-          )}
-          {allApproved && (
-            <Link href={`/billing/new?work_order_id=${id}`}
-              className="bg-slate-800 hover:bg-slate-700 text-white text-xs px-3 py-1.5 rounded-lg font-medium transition-colors">
-              {t('generateInvoice')}
-            </Link>
-          )}
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.priority')}</label>
+          <select
+            name="priority"
+            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-white"
+          >
+            <option value="normal">{t('priority.normal')}</option>
+            <option value="high">{t('priority.high')}</option>
+            <option value="urgent">{t('priority.urgent')}</option>
+            <option value="low">{t('priority.low')}</option>
+          </select>
         </div>
       </div>
 
-      {/* No quotation yet */}
-      {!hasAny && (
-        <div className="bg-white border border-gray-200 rounded-xl p-6 text-center mb-5">
-          <p className="text-gray-500 mb-4">{t('noQuotation')}</p>
-          <form action={upsertQuotation}>
-            <input type="hidden" name="work_order_id" value={id} />
-            <input type="hidden" name="tenant_id" value={myProfile.tenant_id} />
-            <SubmitButton pendingLabel="Creando cotización…" className="bg-slate-800 hover:bg-slate-700 text-white font-medium px-5 py-2.5 rounded-lg text-sm transition-colors disabled:opacity-50">
-              {t('create')}
-            </SubmitButton>
-          </form>
-        </div>
-      )}
-
-      {/* Approved quotations — read-only history cards */}
-      {approvedQuotations.map((q: any, idx: number) => {
-        const qItems = q.quotation_item ?? []
-        const isSuplement = idx > 0
-        return (
-          <div key={q.id} className="bg-white border border-gray-200 rounded-xl overflow-hidden mb-4">
-            <div className="flex items-center justify-between px-4 py-3 bg-gray-50 border-b border-gray-100">
-              <div className="flex items-center gap-2">
-                {isSuplement && <span className="text-xs font-medium text-purple-600 bg-purple-50 px-2 py-0.5 rounded-full">Suplemento</span>}
-                <span className="text-sm font-semibold text-gray-700">Cotización {q.number}</span>
-                <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-50 text-emerald-600">Aprobada</span>
-              </div>
-              <span className="text-sm font-bold text-gray-900">${(q.total ?? 0).toLocaleString('es-CO')}</span>
-            </div>
-            <table className="w-full text-sm">
-              <tbody>
-                {qItems.map((item: any) => {
-                  const reservation = reservationByItem[item.id]
-                  return (
-                    <tr key={item.id} className="border-b border-gray-50 last:border-0">
-                      <td className="px-4 py-2.5 text-gray-700">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {item.description}
-                          {item.customer_response === 'approved' && (
-                            <span className="text-xs px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-600 font-medium shrink-0">✓ Cliente aprobó</span>
-                          )}
-                          {item.customer_response === 'rejected' && (
-                            <span className="text-xs px-1.5 py-0.5 rounded bg-red-50 text-red-500 font-medium shrink-0">✗ Cliente rechazó</span>
-                          )}
-                          {reservation && (
-                            <span className="text-xs px-1.5 py-0.5 rounded bg-amber-50 text-amber-600 font-medium shrink-0">
-                              📦 Reservado ×{reservation.quantity_reserved}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <span className={`text-xs px-1.5 py-0.5 rounded font-medium ${item.item_type === 'service' ? 'bg-blue-50 text-blue-600' : 'bg-orange-50 text-orange-600'}`}>
-                          {item.item_type === 'service' ? t('service') : t('part')}
-                        </span>
-                      </td>
-                      <td className="px-4 py-2.5 text-right text-gray-500">{item.quantity}</td>
-                      <td className="px-4 py-2.5 text-right text-gray-500">${(item.unit_price ?? 0).toLocaleString('es-CO')}</td>
-                      <td className="px-4 py-2.5 text-right text-gray-400">{item.tax_rate_snapshot ?? 0}%</td>
-                      <td className="px-4 py-2.5 text-right font-medium text-gray-800">${(item.subtotal ?? 0).toLocaleString('es-CO')}</td>
-                      <td className="px-4 py-2.5 text-center">
-                        {reservation && canReleaseReservation && (
-                          <form action={releaseReservation} className="flex items-center gap-1 justify-center">
-                            <input type="hidden" name="reservation_id" value={reservation.id} />
-                            <input type="hidden" name="work_order_id" value={id} />
-                            <input
-                              type="number"
-                              name="release_qty"
-                              defaultValue={reservation.quantity_reserved}
-                              min="0.01"
-                              max={reservation.quantity_reserved}
-                              step="0.01"
-                              className="w-14 text-xs border border-amber-200 rounded px-1.5 py-0.5 text-center focus:outline-none focus:ring-1 focus:ring-amber-400"
-                            />
-                            <SubmitButton
-                              pendingLabel="…"
-                              className="text-xs text-amber-600 hover:text-amber-800 border border-amber-200 hover:border-amber-400 rounded px-1.5 py-0.5 transition-colors disabled:opacity-50"
-                            >
-                              Liberar
-                            </SubmitButton>
-                          </form>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )
-      })}
-
-      {/* Active quotation — editable */}
-      {activeQuotation && (() => {
-        const items = activeQuotation.quotation_item ?? []
-        const isSuplement = approvedQuotations.length > 0
-        return (
-          <>
-            {isSuplement && (
-              <div className="flex items-center gap-2 mb-2">
-                <span className="text-xs font-semibold text-purple-700 uppercase tracking-wide">Suplemento en progreso</span>
-                <div className="flex-1 h-px bg-purple-100" />
-              </div>
-            )}
-            <div className="bg-white border border-gray-200 rounded-xl overflow-hidden mb-5">
-              {isSuplement && (
-                <div className="px-4 py-2.5 bg-purple-50 border-b border-purple-100 flex items-center gap-2">
-                  <span className="text-xs font-medium text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full">Suplemento</span>
-                  <span className="text-sm font-semibold text-gray-700">Cotización {activeQuotation.number}</span>
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_BADGE[activeQuotation.status] ?? ''}`}>
-                    {STATUS_LABEL[activeQuotation.status] ?? activeQuotation.status}
-                  </span>
-                </div>
-              )}
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="bg-gray-50 border-b border-gray-100">
-                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500">{t('table.description')}</th>
-                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500">{t('table.type')}</th>
-                    <th className="text-right px-4 py-3 text-xs font-medium text-gray-500">{t('table.qty')}</th>
-                    <th className="text-right px-4 py-3 text-xs font-medium text-gray-500">{t('table.price')}</th>
-                    <th className="text-right px-4 py-3 text-xs font-medium text-gray-500">{t('table.tax')}</th>
-                    <th className="text-right px-4 py-3 text-xs font-medium text-gray-500">{t('table.subtotal')}</th>
-                    <th className="w-10 px-4 py-3" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="text-center py-8 text-gray-400 text-sm">{t('noItems')}</td>
-                    </tr>
-                  ) : (
-                    items.map((item: any) => (
-                      <tr key={item.id} className="border-b border-gray-50">
-                        <td className="px-4 py-2.5 text-gray-700">
-                          <div className="flex items-center gap-2">
-                            {item.description}
-                            {item.customer_response === 'approved' && (
-                              <span className="text-xs px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-600 font-medium shrink-0">✓ Cliente aprobó</span>
-                            )}
-                            {item.customer_response === 'rejected' && (
-                              <span className="text-xs px-1.5 py-0.5 rounded bg-red-50 text-red-500 font-medium shrink-0">✗ Cliente rechazó</span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <span className={`text-xs px-1.5 py-0.5 rounded font-medium ${item.item_type === 'service' ? 'bg-blue-50 text-blue-600' : 'bg-orange-50 text-orange-600'}`}>
-                            {item.item_type === 'service' ? t('service') : t('part')}
-                          </span>
-                        </td>
-                        <td className="px-4 py-2.5 text-right text-gray-500">{item.quantity}</td>
-                        <td className="px-4 py-2.5 text-right text-gray-500">${(item.unit_price ?? 0).toLocaleString('es-CO')}</td>
-                        <td className="px-4 py-2.5 text-right text-gray-400">{item.tax_rate_snapshot ?? 0}%</td>
-                        <td className="px-4 py-2.5 text-right font-medium text-gray-800">${(item.subtotal ?? 0).toLocaleString('es-CO')}</td>
-                        <td className="px-4 py-2.5 text-center">
-                          <form action={removeQuotationItem}>
-                            <input type="hidden" name="item_id" value={item.id} />
-                            <input type="hidden" name="quotation_id" value={activeQuotation.id} />
-                            <input type="hidden" name="work_order_id" value={id} />
-                            <input type="hidden" name="item_subtotal" value={item.subtotal ?? 0} />
-                            <input type="hidden" name="current_total" value={activeQuotation.total ?? 0} />
-                            <button type="submit" className="text-red-400 hover:text-red-600 text-xs font-bold">×</button>
-                          </form>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-
-              {items.length > 0 && (
-                <div className="px-4 py-3 bg-gray-50 border-t border-gray-100 flex justify-end">
-                  <div className="text-sm space-y-1 text-right">
-                    <div className="flex gap-8 text-gray-500">
-                      <span>{t('subtotal')}</span>
-                      <span>${(activeQuotation.subtotal ?? 0).toLocaleString('es-CO')}</span>
-                    </div>
-                    {activeQuotation.tax_amount > 0 && (
-                      <div className="flex gap-8 text-gray-500">
-                        <span>{t('taxLabel')}</span>
-                        <span>${activeQuotation.tax_amount.toLocaleString('es-CO')}</span>
-                      </div>
-                    )}
-                    {activeQuotation.discount_amount > 0 && (
-                      <div className="flex gap-8 text-gray-500">
-                        <span>{t('discount')}</span>
-                        <span>-${activeQuotation.discount_amount.toLocaleString('es-CO')}</span>
-                      </div>
-                    )}
-                    <div className="flex gap-8 font-bold text-gray-900 text-base pt-1 border-t border-gray-200">
-                      <span>{t('total')}</span>
-                      <span>${(activeQuotation.total ?? 0).toLocaleString('es-CO')}</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </>
-        )
-      })()}
-
-      {/* Hallazgos aprobados */}
-      {(approvedFindings ?? []).length > 0 && (
-        <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-5">
-          <p className="text-xs font-medium text-blue-700 uppercase tracking-wide mb-3">Hallazgos solicitados por el cliente</p>
-          <div className="space-y-2">
-            {(approvedFindings ?? []).map((f: any) => (
-              <div key={f.id} className="flex items-center gap-3 text-sm">
-                <span className={`flex-shrink-0 text-xs font-semibold px-1.5 py-0.5 rounded border ${
-                  f.severity === 'critical' ? 'bg-red-50 text-red-700 border-red-200' :
-                  f.severity === 'moderate' ? 'bg-orange-50 text-orange-700 border-orange-200' :
-                                              'bg-yellow-50 text-yellow-700 border-yellow-200'
-                }`}>
-                  {f.severity === 'critical' ? 'Crítico' : f.severity === 'moderate' ? 'Moderado' : 'Menor'}
-                </span>
-                <span className="text-gray-700 font-medium">{f.description}</span>
-              </div>
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.fuel')}</label>
+          <select
+            name="fuel_level"
+            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400"
+          >
+            <option value="">— Sin registrar —</option>
+            {fuelLevelOptions.map(opt => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
-          </div>
-          <p className="text-xs text-blue-600 mt-2">El cliente solicitó cotizar estos hallazgos — agrégalos como ítems arriba.</p>
+          </select>
         </div>
-      )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.technician')}</label>
+          <select
+            name="technician_id"
+            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-white"
+          >
+            <option value="">{t('unassigned')}</option>
+            {techs.map(tech => (
+              <option key={tech.id} value={tech.id}>{tech.first_name} {tech.last_name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.estimatedDelivery')}</label>
+          <input
+            name="estimated_delivery_at"
+            type="datetime-local"
+            className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
+          />
+        </div>
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.observations')}</label>
+        <textarea
+          name="reception_notes"
+          rows={3}
+          className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 resize-none"
+          placeholder={t('new.observationsPlaceholder')}
+        />
+      </div>
+
+      {/* Fotos de recepción */}
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1.5">
+          Fotos de recepción
+          <span className="ml-1.5 text-xs font-normal text-gray-400">Se incluirán en el correo al cliente</span>
+        </label>
+        <label className="flex items-center gap-3 w-full px-3 py-3 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-slate-400 hover:bg-gray-50 transition-colors">
+          <svg className="w-5 h-5 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          <span className="text-sm text-gray-500">
+            {photoCount > 0
+              ? <span className="font-medium text-slate-700">{photoCount} foto{photoCount !== 1 ? 's' : ''} seleccionada{photoCount !== 1 ? 's' : ''}</span>
+              : 'Tomar foto o seleccionar del dispositivo'}
+          </span>
+          <input type="file" name="reception_photos" multiple accept="image/*,video/*" capture="environment" className="sr-only" onChange={e => setPhotoCount(e.target.files?.length ?? 0)} />
+        </label>
+      </div>
 
       {/* Repuestos del cliente */}
-      {(customerParts ?? []).length > 0 && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-5">
-          <p className="text-xs font-medium text-amber-700 uppercase tracking-wide mb-3">Repuestos traídos por el cliente</p>
+      <div className="border border-gray-200 rounded-xl p-4">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-sm font-semibold text-gray-700">Repuestos del cliente</h3>
+          <button
+            type="button"
+            onClick={addCustomerPart}
+            className="text-xs text-slate-600 hover:text-slate-800 border border-slate-300 rounded px-2 py-1 transition-colors"
+          >
+            + Agregar repuesto
+          </button>
+        </div>
+        {customerParts.length === 0 ? (
+          <p className="text-xs text-gray-400 italic">Sin repuestos registrados.</p>
+        ) : (
           <div className="space-y-2">
-            {(customerParts ?? []).map((p: any) => (
-              <div key={p.id} className="flex items-center gap-3 text-sm">
-                <span className={`flex-shrink-0 text-xs font-semibold px-1.5 py-0.5 rounded border ${
-                  p.condition === 'new'     ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                  p.condition === 'used'    ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                                              'bg-red-50 text-red-700 border-red-200'
-                }`}>
-                  {p.condition === 'new' ? 'Nuevo' : p.condition === 'used' ? 'Usado' : 'Dañado'}
-                </span>
-                <span className="text-gray-700 font-medium">
-                  {p.description}{p.quantity > 1 ? <span className="text-gray-400 font-normal"> × {p.quantity}</span> : ''}
-                </span>
-                {p.notes && <span className="text-gray-400 text-xs">· {p.notes}</span>}
+            {customerParts.map((part, i) => (
+              <div key={i} className="grid grid-cols-[1fr_auto_auto_auto] gap-2 items-start">
+                <input
+                  type="text"
+                  value={part.description}
+                  onChange={e => updateCustomerPart(i, 'description', e.target.value)}
+                  placeholder="Descripción del repuesto"
+                  className="px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-slate-400"
+                />
+                <input
+                  type="number"
+                  value={part.quantity}
+                  min={1}
+                  onChange={e => updateCustomerPart(i, 'quantity', parseInt(e.target.value) || 1)}
+                  className="w-14 px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-slate-400 text-center"
+                />
+                <select
+                  value={part.condition}
+                  onChange={e => updateCustomerPart(i, 'condition', e.target.value)}
+                  className="px-2 py-1.5 border border-gray-300 rounded text-sm bg-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                >
+                  {CONDITION_OPTIONS.map(o => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => removeCustomerPart(i)}
+                  className="text-red-400 hover:text-red-600 text-sm w-6 h-6 flex items-center justify-center mt-0.5"
+                >
+                  ✕
+                </button>
               </div>
             ))}
           </div>
-          <p className="text-xs text-amber-600 mt-2">Estos repuestos no tienen costo — son de propiedad del cliente.</p>
+        )}
+
+        {/* Fotos de repuestos */}
+        <div className="mt-3">
+          <label className="flex items-center gap-3 w-full px-3 py-2.5 border-2 border-dashed border-gray-200 rounded-lg cursor-pointer hover:border-slate-400 hover:bg-gray-50 transition-colors">
+            <svg className="w-4 h-4 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span className="text-xs text-gray-500">
+              {partsPhotoCount > 0
+                ? <span className="font-medium text-slate-700">{partsPhotoCount} foto{partsPhotoCount !== 1 ? 's' : ''} de repuestos</span>
+                : 'Fotos de los repuestos'}
+            </span>
+            <input type="file" name="repuestos_photos" multiple accept="image/*,video/*" capture="environment" className="sr-only" onChange={e => setPartsPhotoCount(e.target.files?.length ?? 0)} />
+          </label>
+        </div>
+      </div>
+
+      {/* Objetos en custodia */}
+      <div className="border border-gray-200 rounded-xl p-4">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-sm font-semibold text-gray-700">{t('new.custodyTitle')}</h3>
+          <button
+            type="button"
+            onClick={addCustodyItem}
+            className="text-xs text-slate-600 hover:text-slate-800 border border-slate-300 rounded px-2 py-1 transition-colors"
+          >
+            {t('new.custodyAdd')}
+          </button>
+        </div>
+        {custodyItems.length === 0 ? (
+          <p className="text-xs text-gray-400 italic">{t('new.custodyEmpty')}</p>
+        ) : (
+          <div className="space-y-2">
+            {custodyItems.map((item, i) => (
+              <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center">
+                <input
+                  type="text"
+                  value={item.description}
+                  onChange={e => updateCustodyItem(i, 'description', e.target.value)}
+                  placeholder={t('new.custodyDescPlaceholder')}
+                  className="px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-slate-400"
+                />
+                <input
+                  type="text"
+                  value={item.location}
+                  onChange={e => updateCustodyItem(i, 'location', e.target.value)}
+                  placeholder={t('new.custodyLocPlaceholder')}
+                  className="px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-slate-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => removeCustodyItem(i)}
+                  className="text-red-400 hover:text-red-600 text-sm w-6 h-6 flex items-center justify-center"
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Fotos de custodia */}
+        <div className="mt-3">
+          <label className="flex items-center gap-3 w-full px-3 py-2.5 border-2 border-dashed border-gray-200 rounded-lg cursor-pointer hover:border-slate-400 hover:bg-gray-50 transition-colors">
+            <svg className="w-4 h-4 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span className="text-xs text-gray-500">
+              {custodyPhotoCount > 0
+                ? <span className="font-medium text-slate-700">{custodyPhotoCount} foto{custodyPhotoCount !== 1 ? 's' : ''} de objetos en custodia</span>
+                : 'Fotos de los objetos en custodia'}
+            </span>
+            <input type="file" name="custodia_photos" multiple accept="image/*,video/*" capture="environment" className="sr-only" onChange={e => setCustodyPhotoCount(e.target.files?.length ?? 0)} />
+          </label>
+        </div>
+      </div>
+
+      {/* Checklist de recepción */}
+      {checklist && checklist.items.length > 0 && (
+        <div className="border border-gray-200 rounded-xl p-4">
+          <h3 className="text-sm font-semibold text-gray-700 mb-3">{checklist.name}</h3>
+          <div className="space-y-2">
+            {checklist.items.map(item => {
+              const status = checklistResponses[item.id]
+              return (
+                <div key={item.id} className="flex items-center gap-3">
+                  <span className="text-sm text-gray-600 flex-1">
+                    {item.label}
+                    {item.is_required && <span className="text-red-400 ml-1">*</span>}
+                  </span>
+                  <div className="flex gap-1 shrink-0">
+                    {(['ok', 'issue', 'na'] as ChecklistStatus[]).map(s => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setChecklistItem(item.id, s)}
+                        className={`text-xs px-2 py-1 rounded border transition-colors ${
+                          status === s
+                            ? s === 'ok'
+                              ? 'bg-green-600 text-white border-green-600'
+                              : s === 'issue'
+                              ? 'bg-amber-500 text-white border-amber-500'
+                              : 'bg-gray-400 text-white border-gray-400'
+                            : 'border-gray-300 text-gray-500 hover:border-gray-400'
+                        }`}
+                      >
+                        {s === 'ok' ? t('new.checkOk') : s === 'issue' ? t('new.checkIssue') : t('new.checkNa')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
       )}
 
-      {/* Add item form — only for active quotation */}
-      {activeQuotation && (
-        <AddItemForm
-          quotationId={activeQuotation.id}
-          workOrderId={id}
-          currentTotal={activeQuotation.total ?? 0}
-          services={(services ?? []).map((s: any) => ({ id: s.id, name: s.name, base_price: s.base_price }))}
-          defaultTaxRate={defaultTax?.rate ?? 0}
-          addItemAction={addQuotationItem}
-          vehicleBrand={(ot.vehicle as any)?.brand ?? undefined}
-          vehicleModel={(ot.vehicle as any)?.model ?? undefined}
-        />
-      )}
-
-      {/* Agregar suplemento — solo cuando todas están aprobadas */}
-      {allApproved && (
-        <div className="border border-dashed border-purple-200 rounded-xl p-5 text-center bg-purple-50/40">
-          <p className="text-sm text-gray-600 mb-1">¿Trabajo adicional identificado?</p>
-          <p className="text-xs text-gray-400 mb-4">Crea un suplemento — va por el mismo flujo de aprobación del cliente.</p>
-          <form action={upsertQuotation}>
-            <input type="hidden" name="work_order_id" value={id} />
-            <input type="hidden" name="tenant_id" value={myProfile.tenant_id} />
-            <SubmitButton pendingLabel="Creando suplemento…" className="bg-purple-700 hover:bg-purple-800 text-white font-medium px-5 py-2.5 rounded-lg text-sm transition-colors disabled:opacity-50">
-              + Agregar suplemento
-            </SubmitButton>
-          </form>
-        </div>
-      )}
-    </div>
+      <button
+        type="submit"
+        disabled={isCompressing || isPending}
+        className="w-full bg-[#FF7316] hover:bg-[#EA580C] text-white font-medium py-3 rounded-lg text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+      >
+        {isCompressing ? 'Comprimiendo fotos…' : isPending ? 'Creando orden…' : t('new.create')}
+      </button>
+    </form>
   )
 }

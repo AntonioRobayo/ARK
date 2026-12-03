@@ -106,7 +106,7 @@ export default async function ProfilePage({
           <div className="pt-1">
             <button
               type="submit"
-              className="bg-slate-800 hover:bg-slate-700 text-white font-medium py-2.5 px-6 rounded-lg text-sm transition-colors"
+              className="bg-[#FF7316] hover:bg-[#EA580C] text-white font-medium py-2.5 px-6 rounded-lg text-sm transition-colors"
             >
               {t('save')}
             </button>
