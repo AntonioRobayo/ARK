@@ -68,13 +68,27 @@ export async function middleware(request: NextRequest) {
     .eq('id', user.id)
     .single()
 
-  if (profile?.active_session_token !== cookieToken) {
-    // Token mismatch → another device logged in; invalidate this session
-    await supabase.auth.signOut()
+  // No profile row → user has no workspace yet; treat same as missing session
+  if (!profile) {
+    const loginUrl = request.nextUrl.clone()
+    loginUrl.pathname = '/auth/login'
+    loginUrl.search = '?reason=session_required'
+    const redirectRes = NextResponse.redirect(loginUrl)
+    redirectRes.cookies.delete('ark_session_token')
+    return redirectRes
+  }
+
+  if (profile.active_session_token !== cookieToken) {
+    // Token mismatch → another device logged in; revoke server-side and clear cookies
+    await admin.auth.admin.signOut(user.id, { scope: 'global' })
     const loginUrl = request.nextUrl.clone()
     loginUrl.pathname = '/auth/login'
     loginUrl.search = '?reason=session_replaced'
     const redirectRes = NextResponse.redirect(loginUrl)
+    // Clear Supabase auth cookies from the browser
+    request.cookies.getAll()
+      .filter(c => c.name.startsWith('sb-') && c.name.includes('-auth-token'))
+      .forEach(c => redirectRes.cookies.delete(c.name))
     redirectRes.cookies.delete('ark_session_token')
     return redirectRes
   }

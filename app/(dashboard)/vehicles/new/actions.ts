@@ -67,7 +67,10 @@ export async function createVehicle(formData: FormData) {
       if (error || !vehicle) redirect('/vehicles/new?error=' + encodeURIComponent(error?.message ?? 'Error al registrar vehículo'))
       vehicleId = vehicle.id
       if (customerId) {
-        void adminClient.from('vehicle_customer').insert({ vehicle_id: vehicleId, customer_id: customerId })
+        await adminClient.from('vehicle_customer').upsert(
+          { vehicle_id: vehicleId, customer_id: customerId },
+          { onConflict: 'vehicle_id,customer_id', ignoreDuplicates: true }
+        )
       }
     }
   } else {
@@ -79,7 +82,10 @@ export async function createVehicle(formData: FormData) {
     if (error || !vehicle) redirect('/vehicles/new?error=' + encodeURIComponent(error?.message ?? 'Error al registrar vehículo'))
     vehicleId = vehicle.id
     if (customerId) {
-      void adminClient.from('vehicle_customer').insert({ vehicle_id: vehicleId, customer_id: customerId })
+      await adminClient.from('vehicle_customer').upsert(
+        { vehicle_id: vehicleId, customer_id: customerId },
+        { onConflict: 'vehicle_id,customer_id', ignoreDuplicates: true }
+      )
     }
   }
 

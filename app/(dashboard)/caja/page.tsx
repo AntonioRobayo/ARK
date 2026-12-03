@@ -46,7 +46,8 @@ export default async function CajaPage() {
       .from('cash_session')
       .select(`
         id, register_id, opening_amount, opened_at, opening_notes,
-        opened_by_profile:opened_by(first_name, last_name)
+        opened_by_profile:opened_by(first_name, last_name),
+        cash_movement(movement_type, amount)
       `)
       .eq('tenant_id', tenantId)
       .eq('status', 'open'),
@@ -123,7 +124,15 @@ export default async function CajaPage() {
               ? [opener.first_name, opener.last_name].filter(Boolean).join(' ')
               : null
 
-            // Calculate expected for open session display (simple: just opening amount for card)
+            const movements = (session as any)?.cash_movement ?? []
+            const sessionIncomes = movements
+              .filter((m: any) => m.movement_type === 'income')
+              .reduce((s: number, m: any) => s + m.amount, 0)
+            const sessionWithdrawals = movements
+              .filter((m: any) => m.movement_type === 'withdrawal')
+              .reduce((s: number, m: any) => s + m.amount, 0)
+            const expectedAmount = (session?.opening_amount ?? 0) + sessionIncomes - sessionWithdrawals
+
             return (
               <div
                 key={register.id}
@@ -176,7 +185,7 @@ export default async function CajaPage() {
                         <CloseSessionButton
                           sessionId={session.id}
                           registerName={register.name}
-                          expectedAmount={session.opening_amount ?? 0}
+                          expectedAmount={expectedAmount}
                         />
                       </>
                     )}

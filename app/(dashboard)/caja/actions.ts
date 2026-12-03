@@ -195,6 +195,7 @@ export async function closeCashSession(formData: FormData) {
     },
   })
 
+  revalidatePath(`/caja/${sessionId}`)
   revalidatePath('/caja')
 }
 
