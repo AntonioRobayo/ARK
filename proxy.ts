@@ -1,25 +1,34 @@
+import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
-import { NextResponse, type NextRequest } from 'next/server'
+
+// Routes that never need session-token check
+const PUBLIC_PATHS = ['/auth/', '/api/', '/_next/', '/favicon', '/icon', '/manifest', '/sw']
+
+function isPublicPath(pathname: string) {
+  return PUBLIC_PATHS.some((p) => pathname.startsWith(p))
+}
 
 export async function proxy(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({ request })
+  const { pathname } = request.nextUrl
+
+  if (isPublicPath(pathname)) {
+    return NextResponse.next()
+  }
+
+  // Build a Supabase client that can read the session from cookies
+  let response = NextResponse.next({ request })
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       cookies: {
-        getAll() {
-          return request.cookies.getAll()
-        },
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value }) =>
+        getAll: () => request.cookies.getAll(),
+        setAll: (cookiesToSet) => {
+          cookiesToSet.forEach(({ name, value, options }) => {
             request.cookies.set(name, value)
-          )
-          supabaseResponse = NextResponse.next({ request })
-          cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options)
-          )
+            response.cookies.set(name, value, options)
+          })
         },
       },
     }
@@ -27,30 +36,71 @@ export async function proxy(request: NextRequest) {
 
   const { data: { user } } = await supabase.auth.getUser()
 
-  const isAuthRoute = request.nextUrl.pathname.startsWith('/auth')
-  const isPublicRoute = request.nextUrl.pathname === '/'
-
-  if (!user && !isAuthRoute && !isPublicRoute) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/auth/login'
-    return NextResponse.redirect(url)
+  // Not authenticated → let Next.js route handle it (page will redirect to /auth/login)
+  if (!user) {
+    return response
   }
 
-  // Allow authenticated users to access update-password and confirm (invite flow)
-  const isUpdatePassword = request.nextUrl.pathname === '/auth/update-password'
-  const isConfirm        = request.nextUrl.pathname === '/auth/confirm'
+  const cookieToken = request.cookies.get('ark_session_token')?.value
 
-  if (user && isAuthRoute && !isUpdatePassword && !isConfirm) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/dashboard'
-    return NextResponse.redirect(url)
+  // No session token cookie → new login hasn't set it yet, or old session before feature
+  // We invalidate it to force a fresh login
+  if (!cookieToken) {
+    const loginUrl = request.nextUrl.clone()
+    loginUrl.pathname = '/auth/login'
+    loginUrl.search = '?reason=session_required'
+    const redirectRes = NextResponse.redirect(loginUrl)
+    redirectRes.cookies.delete('ark_session_token')
+    return redirectRes
   }
 
-  return supabaseResponse
+  // Validate token against DB using service role
+  const { createClient } = await import('@supabase/supabase-js')
+  const admin = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { autoRefreshToken: false, persistSession: false } }
+  )
+
+  const { data: profile } = await admin
+    .from('user_profile')
+    .select('active_session_token')
+    .eq('id', user.id)
+    .single()
+
+  // No profile row → user has no workspace yet; treat same as missing session
+  if (!profile) {
+    const loginUrl = request.nextUrl.clone()
+    loginUrl.pathname = '/auth/login'
+    loginUrl.search = '?reason=session_required'
+    const redirectRes = NextResponse.redirect(loginUrl)
+    redirectRes.cookies.delete('ark_session_token')
+    return redirectRes
+  }
+
+  if (profile.active_session_token !== cookieToken) {
+    // Token mismatch → another device logged in; revoke server-side and clear cookies
+    await admin.auth.admin.signOut(user.id, { scope: 'global' })
+    const loginUrl = request.nextUrl.clone()
+    loginUrl.pathname = '/auth/login'
+    loginUrl.search = '?reason=session_replaced'
+    const redirectRes = NextResponse.redirect(loginUrl)
+    // Clear Supabase auth cookies from the browser
+    request.cookies.getAll()
+      .filter(c => c.name.startsWith('sb-') && c.name.includes('-auth-token'))
+      .forEach(c => redirectRes.cookies.delete(c.name))
+    redirectRes.cookies.delete('ark_session_token')
+    return redirectRes
+  }
+
+  return response
 }
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    /*
+     * Match all paths except static files and Next.js internals
+     */
+    '/((?!_next/static|_next/image|favicon.ico|icon.png|manifest.webmanifest|sw.js).*)',
   ],
 }
