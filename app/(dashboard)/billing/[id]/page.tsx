@@ -41,7 +41,7 @@ export default async function InvoiceDetailPage({
       `)
       .eq('id', id).eq('tenant_id', myProfile.tenant_id).single(),
     adminClient.from('payment')
-      .select('id, amount, reference, payment_date, notes, payment_method:payment_method_id(name)')
+      .select('id, amount, reference, payment_date, notes, payment_method:payment_method_id(name), cash_register:cash_register_id(name), receiver:received_by(first_name, last_name)')
       .eq('invoice_id', id)
       .order('payment_date', { ascending: false }),
     adminClient.from('payment_method').select('id, name').eq('tenant_id', myProfile.tenant_id).eq('is_active', true).order('name'),
@@ -163,19 +163,28 @@ export default async function InvoiceDetailPage({
           {(payments ?? []).length > 0 && (
             <div className="bg-white border border-gray-200 rounded-xl p-4">
               <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">{t('detail.payments')}</p>
-              <div className="space-y-2">
-                {payments!.map((p: any) => (
-                  <div key={p.id} className="flex justify-between items-center text-sm">
-                    <div>
-                      <span className="font-medium text-gray-700">${(p.amount).toLocaleString('es-CO')}</span>
-                      {p.payment_method && <span className="text-gray-400 text-xs ml-2">{p.payment_method.name}</span>}
-                      {p.reference && <span className="text-gray-400 text-xs ml-2">{t('detail.ref')} {p.reference}</span>}
+              <div className="space-y-3">
+                {payments!.map((p: any) => {
+                  const pm = Array.isArray(p.payment_method) ? p.payment_method[0] : p.payment_method
+                  const cr = Array.isArray(p.cash_register) ? p.cash_register[0] : p.cash_register
+                  const rec = Array.isArray(p.receiver) ? p.receiver[0] : p.receiver
+                  const methodLabel = pm?.name ?? (cr ? 'Efectivo' : 'Sin especificar')
+                  return (
+                    <div key={p.id} className="border border-gray-100 rounded-lg px-3 py-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-gray-900">${(p.amount).toLocaleString('es-CO')}</span>
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">{methodLabel}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-gray-500">
+                        <span><LocalDateOnly date={p.payment_date} options={{ day:'2-digit', month:'short', year:'numeric' }} /></span>
+                        {cr && <span>Caja: {cr.name}</span>}
+                        {p.reference && <span>Ref: {p.reference}</span>}
+                        {rec && <span>Registrado por: {rec.first_name} {rec.last_name ?? ''}</span>}
+                        {p.notes && <span className="col-span-full italic">{p.notes}</span>}
+                      </div>
                     </div>
-                    <span className="text-gray-400 text-xs">
-                      <LocalDateOnly date={p.payment_date} options={{ day:'2-digit', month:'short', year:'numeric' }} />
-                    </span>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             </div>
           )}
@@ -195,22 +204,23 @@ export default async function InvoiceDetailPage({
                   <MoneyInput name="amount" defaultValue={saldo} min={0.01}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400" />
                 </div>
-                {(paymentMethods ?? []).length > 0 && (
-                  <div>
-                    <label className="block text-xs text-gray-400 mb-1">{t('detail.paymentMethod')}</label>
-                    <select name="payment_method_id" className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400">
-                      <option value="">{t('detail.noMethod')}</option>
-                      {paymentMethods!.map((pm: any) => (
-                        <option key={pm.id} value={pm.id}>{pm.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">{t('detail.paymentMethod')}</label>
+                  <select name="payment_method_id" className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400">
+                    <option value="">Sin especificar</option>
+                    {(paymentMethods ?? []).map((pm: any) => (
+                      <option key={pm.id} value={pm.id}>{pm.name}</option>
+                    ))}
+                  </select>
+                  {(paymentMethods ?? []).length === 0 && (
+                    <p className="text-xs text-amber-600 mt-1">No hay métodos de pago configurados. <a href="/settings/payment-methods" className="underline">Configúralos aquí.</a></p>
+                  )}
+                </div>
                 {(cashRegisters ?? []).length > 0 && (
                   <div>
                     <label className="block text-xs text-gray-400 mb-1">{t('detail.cashRegister')}</label>
                     <select name="cash_register_id" className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400">
-                      <option value="">{t('detail.noMethod')}</option>
+                      <option value="">Sin especificar</option>
                       {cashRegisters!.map((cr: any) => (
                         <option key={cr.id} value={cr.id}>{cr.name}</option>
                       ))}
