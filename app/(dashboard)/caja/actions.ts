@@ -1,0 +1,265 @@
+'use server'
+
+import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { redirect } from 'next/navigation'
+import { revalidatePath } from 'next/cache'
+
+const CAJA_ROLES = ['owner', 'admin', 'shop_manager', 'receptionist']
+
+async function getAuthedProfile() {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) redirect('/auth/login')
+
+  const adminClient = createAdminClient()
+  const { data: profile } = await adminClient
+    .from('user_profile')
+    .select('tenant_id, role, first_name, last_name, active_cash_session_id')
+    .eq('id', user.id)
+    .single()
+
+  if (!profile?.tenant_id) redirect('/dashboard')
+  return { user, profile, adminClient }
+}
+
+async function logCashEvent(adminClient: ReturnType<typeof createAdminClient>, {
+  sessionId, tenantId, eventType, description, performedBy, metadata,
+}: {
+  sessionId: string
+  tenantId: string
+  eventType: string
+  description: string
+  performedBy: string
+  metadata?: Record<string, unknown>
+}) {
+  await adminClient.from('cash_event_log').insert({
+    session_id: sessionId,
+    tenant_id: tenantId,
+    event_type: eventType,
+    description,
+    performed_by: performedBy,
+    metadata: metadata ?? null,
+  })
+}
+
+export async function openCashSession(formData: FormData) {
+  const { user, profile, adminClient } = await getAuthedProfile()
+  if (!CAJA_ROLES.includes(profile.role ?? '')) return
+
+  const registerId = formData.get('register_id') as string
+  const openingAmount = Math.round(parseFloat((formData.get('opening_amount') as string) ?? '0') * 100)
+  const openingNotes = (formData.get('opening_notes') as string)?.trim() || null
+
+  if (!registerId) return
+
+  // Verify register belongs to this tenant
+  const { data: register } = await adminClient
+    .from('cash_register')
+    .select('id, name, tenant_id')
+    .eq('id', registerId)
+    .eq('tenant_id', profile.tenant_id)
+    .single()
+
+  if (!register) return
+
+  // Check no open session already exists for this register
+  const { count } = await adminClient
+    .from('cash_session')
+    .select('*', { count: 'exact', head: true })
+    .eq('register_id', registerId)
+    .eq('status', 'open')
+
+  if ((count ?? 0) > 0) return
+
+  const { data: session, error } = await adminClient
+    .from('cash_session')
+    .insert({
+      register_id: registerId,
+      tenant_id: profile.tenant_id,
+      status: 'open',
+      opened_by: user.id,
+      opening_amount: openingAmount,
+      opening_notes: openingNotes,
+    })
+    .select('id')
+    .single()
+
+  if (error || !session) return
+
+  // Link session to user profile
+  await adminClient
+    .from('user_profile')
+    .update({ active_cash_session_id: session.id })
+    .eq('id', user.id)
+
+  const operatorName = [profile.first_name, profile.last_name].filter(Boolean).join(' ') || user.id
+
+  await logCashEvent(adminClient, {
+    sessionId: session.id,
+    tenantId: profile.tenant_id,
+    eventType: 'session_opened',
+    description: `Caja "${register.name}" abierta`,
+    performedBy: user.id,
+    metadata: {
+      register_name: register.name,
+      opening_amount: openingAmount,
+      opening_notes: openingNotes,
+      operator: operatorName,
+    },
+  })
+
+  revalidatePath('/caja')
+}
+
+export async function closeCashSession(formData: FormData) {
+  const { user, profile, adminClient } = await getAuthedProfile()
+  if (!CAJA_ROLES.includes(profile.role ?? '')) return
+
+  const sessionId = formData.get('session_id') as string
+  const closingCounted = Math.round(parseFloat((formData.get('closing_counted') as string) ?? '0') * 100)
+  const closingNotes = (formData.get('closing_notes') as string)?.trim() || null
+
+  // Verify session belongs to tenant and is open
+  const { data: session } = await adminClient
+    .from('cash_session')
+    .select('id, register_id, tenant_id, status, opening_amount, cash_register:register_id(name)')
+    .eq('id', sessionId)
+    .eq('tenant_id', profile.tenant_id)
+    .eq('status', 'open')
+    .single()
+
+  if (!session) return
+
+  // Calculate expected: opening + incomes - withdrawals
+  const { data: movements } = await adminClient
+    .from('cash_movement')
+    .select('movement_type, amount')
+    .eq('session_id', sessionId)
+
+  const incomes = (movements ?? [])
+    .filter(m => m.movement_type === 'income')
+    .reduce((s, m) => s + m.amount, 0)
+  const withdrawals = (movements ?? [])
+    .filter(m => m.movement_type === 'withdrawal')
+    .reduce((s, m) => s + m.amount, 0)
+
+  const closingExpected = (session.opening_amount ?? 0) + incomes - withdrawals
+  const closingDiff = closingCounted - closingExpected
+
+  // Notes required if diff != 0
+  if (closingDiff !== 0 && !closingNotes) return
+
+  await adminClient
+    .from('cash_session')
+    .update({
+      status: 'closed',
+      closed_by: user.id,
+      closed_at: new Date().toISOString(),
+      closing_expected: closingExpected,
+      closing_counted: closingCounted,
+      closing_diff: closingDiff,
+      closing_notes: closingNotes,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', sessionId)
+    .eq('tenant_id', profile.tenant_id)
+
+  // Clear active session from user profile (only if it matches)
+  await adminClient
+    .from('user_profile')
+    .update({ active_cash_session_id: null })
+    .eq('id', user.id)
+    .eq('active_cash_session_id', sessionId)
+
+  const registerName = Array.isArray(session.cash_register)
+    ? (session.cash_register[0] as any)?.name
+    : (session.cash_register as any)?.name
+  const operatorName = [profile.first_name, profile.last_name].filter(Boolean).join(' ') || user.id
+
+  await logCashEvent(adminClient, {
+    sessionId,
+    tenantId: profile.tenant_id,
+    eventType: 'session_closed',
+    description: `Caja "${registerName ?? sessionId}" cerrada`,
+    performedBy: user.id,
+    metadata: {
+      register_name: registerName,
+      closing_expected: closingExpected,
+      closing_counted: closingCounted,
+      closing_diff: closingDiff,
+      closing_notes: closingNotes,
+      incomes_total: incomes,
+      withdrawals_total: withdrawals,
+      operator: operatorName,
+    },
+  })
+
+  revalidatePath('/caja')
+}
+
+export async function addCashMovement(formData: FormData) {
+  const { user, profile, adminClient } = await getAuthedProfile()
+  if (!CAJA_ROLES.includes(profile.role ?? '')) return
+
+  const sessionId = formData.get('session_id') as string
+  const movementType = formData.get('movement_type') as 'income' | 'withdrawal'
+  const amount = Math.round(parseFloat((formData.get('amount') as string) ?? '0') * 100)
+  const concept = (formData.get('concept') as string)?.trim()
+  const workOrderId = (formData.get('work_order_id') as string)?.trim() || null
+
+  if (!sessionId || !movementType || amount <= 0 || !concept) return
+
+  // Verify session is open and belongs to tenant
+  const { data: session } = await adminClient
+    .from('cash_session')
+    .select('id, tenant_id, status, cash_register:register_id(name)')
+    .eq('id', sessionId)
+    .eq('tenant_id', profile.tenant_id)
+    .eq('status', 'open')
+    .single()
+
+  if (!session) return
+
+  const { data: movement } = await adminClient
+    .from('cash_movement')
+    .insert({
+      session_id: sessionId,
+      tenant_id: profile.tenant_id,
+      movement_type: movementType,
+      amount,
+      concept,
+      work_order_id: workOrderId,
+      created_by: user.id,
+    })
+    .select('id')
+    .single()
+
+  if (!movement) return
+
+  const registerName = Array.isArray(session.cash_register)
+    ? (session.cash_register[0] as any)?.name
+    : (session.cash_register as any)?.name
+  const operatorName = [profile.first_name, profile.last_name].filter(Boolean).join(' ') || user.id
+  const typeLabel = movementType === 'income' ? 'Ingreso' : 'Retiro'
+
+  await logCashEvent(adminClient, {
+    sessionId,
+    tenantId: profile.tenant_id,
+    eventType: 'movement_added',
+    description: `${typeLabel} registrado: ${concept}`,
+    performedBy: user.id,
+    metadata: {
+      movement_id: movement.id,
+      movement_type: movementType,
+      amount,
+      concept,
+      work_order_id: workOrderId,
+      register_name: registerName,
+      operator: operatorName,
+    },
+  })
+
+  revalidatePath('/caja')
+  revalidatePath(`/caja/${sessionId}`)
+}
