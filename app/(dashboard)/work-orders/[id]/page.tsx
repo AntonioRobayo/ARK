@@ -296,7 +296,7 @@ export default async function WorkOrderDetailPage({
       <div className="bg-white border border-gray-200 rounded-xl p-5">
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-sm font-semibold text-gray-700">Facturación y Pago</h2>
-          <Link href={`/billing/${id}`}
+          <Link href={invoice ? `/billing/${invoice.id}` : `/billing/new?work_order_id=${id}`}
             className="text-xs px-3 py-1.5 bg-slate-700 text-white rounded-lg hover:bg-slate-800 transition-colors">
             {invoice ? 'Ver factura' : 'Crear factura / Registrar pago'}
           </Link>
