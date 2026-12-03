@@ -1,0 +1,38 @@
+'use server'
+
+import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { redirect } from 'next/navigation'
+import { revalidatePath } from 'next/cache'
+
+export async function updateCustomer(formData: FormData) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) redirect('/auth/login')
+
+  const customerId = formData.get('customer_id') as string
+  if (!customerId) return
+
+  const adminClient = createAdminClient()
+
+  const { error } = await adminClient
+    .from('customer')
+    .update({
+      first_name: (formData.get('first_name') as string).trim(),
+      last_name:  (formData.get('last_name') as string)?.trim() || null,
+      id_type:    (formData.get('id_type') as string) || null,
+      id_number:  (formData.get('id_number') as string)?.trim() || null,
+      phone:      (formData.get('phone') as string)?.trim() || null,
+      email:      (formData.get('email') as string)?.trim() || null,
+      address:    (formData.get('address') as string)?.trim() || null,
+      notes:      (formData.get('notes') as string)?.trim() || null,
+    })
+    .eq('id', customerId)
+
+  if (error) {
+    redirect(`/customers/${customerId}?error=` + encodeURIComponent(error.message))
+  }
+
+  revalidatePath(`/customers/${customerId}`)
+  revalidatePath('/customers')
+}
