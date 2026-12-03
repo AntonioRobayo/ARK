@@ -13,67 +13,142 @@ export default async function DashboardPage() {
   if (!user) redirect('/auth/login')
 
   const adminClient = createAdminClient()
-  const { data: myProfile } = await adminClient.from('user_profile').select('tenant_id, role').eq('id', user.id).single()
+  const { data: myProfile } = await adminClient
+    .from('user_profile')
+    .select('tenant_id, role')
+    .eq('id', user.id)
+    .single()
   if (!myProfile?.tenant_id) redirect('/superadmin')
-  const tenantId = myProfile.tenant_id
 
-  const now = new Date()
+  const tenantId = myProfile.tenant_id
+  const role     = myProfile.role ?? 'mechanic'
+
+  // ── Role flags ──────────────────────────────────────────────────────────
+  const isManager      = ['owner', 'admin', 'shop_manager'].includes(role)
+  const isTechLead     = role === 'technical_lead'
+  const isOperational  = isManager || isTechLead
+  const isReceptionist = role === 'receptionist'
+  const isMechanic     = role === 'mechanic'
+  const isBodega       = ['parts_manager', 'bodega'].includes(role)
+  const showFinancial  = ['owner', 'admin'].includes(role)
+
+  const now        = new Date()
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
   const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0)
   const todayEnd   = new Date(now); todayEnd.setHours(23, 59, 59, 999)
 
+  // ── Queries ──────────────────────────────────────────────────────────────
   const [
     { data: rawOTs },
     { count: pendingPartsCount },
     { data: revenueData },
     { data: pendingInvoices },
+    { data: myAssignments },
   ] = await Promise.all([
-    adminClient.from('work_order')
+    adminClient
+      .from('work_order')
       .select('id, number, status, priority, created_at, estimated_delivery_at, customer:customer_id(first_name, last_name), vehicle:vehicle_id(plate, brand, model)')
       .eq('tenant_id', tenantId)
       .not('status', 'in', '("closed","cancelled","delivered_with_balance")')
       .order('estimated_delivery_at', { ascending: true, nullsFirst: false }),
-    adminClient.from('ot_part_request')
+    adminClient
+      .from('ot_part_request')
       .select('id', { count: 'exact', head: true })
       .eq('tenant_id', tenantId)
       .eq('status', 'pending'),
-    adminClient.from('invoice')
-      .select('total, paid_amount')
-      .eq('tenant_id', tenantId)
-      .gte('created_at', startOfMonth)
-      .eq('status', 'paid'),
-    adminClient.from('invoice')
-      .select('id, number, total, paid_amount')
-      .eq('tenant_id', tenantId)
-      .in('status', ['issued', 'partially_paid'])
-      .order('created_at', { ascending: false })
-      .limit(5),
+    showFinancial
+      ? adminClient.from('invoice').select('total, paid_amount').eq('tenant_id', tenantId).gte('created_at', startOfMonth).eq('status', 'paid')
+      : Promise.resolve({ data: [] }),
+    showFinancial
+      ? adminClient.from('invoice').select('id, number, total, paid_amount').eq('tenant_id', tenantId).in('status', ['issued', 'partially_paid']).order('created_at', { ascending: false }).limit(5)
+      : Promise.resolve({ data: [] }),
+    // mechanic: sus asignaciones activas
+    isMechanic
+      ? adminClient.from('ot_assignment').select('work_order_id').eq('tenant_id', tenantId).eq('technician_id', user.id).neq('status', 'done').not('work_order_id', 'is', null)
+      : Promise.resolve({ data: [] }),
   ])
 
-  const ots = (rawOTs ?? []).map((ot: any) => ({
+  // ── Normalize OTs ────────────────────────────────────────────────────────
+  const myAssignedIds = new Set(
+    (myAssignments ?? []).map((a: any) => a.work_order_id).filter(Boolean)
+  )
+
+  const allOTs = (rawOTs ?? []).map((ot: any) => ({
     ...ot,
-    customer: Array.isArray(ot.customer) ? ot.customer[0] : ot.customer,
-    vehicle:  Array.isArray(ot.vehicle)  ? ot.vehicle[0]  : ot.vehicle,
+    customer:     Array.isArray(ot.customer) ? ot.customer[0] : ot.customer,
+    vehicle:      Array.isArray(ot.vehicle)  ? ot.vehicle[0]  : ot.vehicle,
     deliveryDate: ot.estimated_delivery_at ? new Date(ot.estimated_delivery_at) : null,
   }))
 
-  // Classification
+  // Mecánico solo ve sus OTs; los demás ven todas
+  const ots = isMechanic ? allOTs.filter(o => myAssignedIds.has(o.id)) : allOTs
+
+  // ── Clasificaciones ──────────────────────────────────────────────────────
   const overdueOTs   = ots.filter(o => o.deliveryDate && o.deliveryDate < todayStart)
   const todayOTs     = ots.filter(o => o.deliveryDate && o.deliveryDate >= todayStart && o.deliveryDate <= todayEnd)
   const upcomingOTs  = ots.filter(o => o.deliveryDate && o.deliveryDate > todayEnd)
   const readyOTs     = ots.filter(o => ['ready_for_delivery', 'quality_control'].includes(o.status))
   const blockedOTs   = ots.filter(o => (o.status as string).startsWith('blocked'))
-  const inProgOTs    = ots.filter(o => ['in_execution', 'in_diagnosis', 'received'].includes(o.status))
+  const blockedParts = ots.filter(o => o.status === 'blocked_parts')
+  const blockedClient = ots.filter(o => ['blocked_customer', 'awaiting_authorization', 'quotation_sent'].includes(o.status))
+  const inExecOTs    = ots.filter(o => o.status === 'in_execution')
+  const diagOTs      = ots.filter(o => ['in_diagnosis', 'received'].includes(o.status))
   const pendingOTs   = ots.filter(o => ['authorized', 'quotation_sent', 'awaiting_authorization'].includes(o.status))
-  const draftOTs     = ots.filter(o => o.status === 'draft')
 
-  const monthRev      = (revenueData ?? []).reduce((s, i) => s + (i.total ?? 0), 0)
-  const pendingBalance = (pendingInvoices ?? []).reduce((s, i) => s + ((i.total ?? 0) - (i.paid_amount ?? 0)), 0)
-
-  const hasAlerts = overdueOTs.length > 0 || blockedOTs.length > 0 || (pendingPartsCount ?? 0) > 0
+  const monthRev       = (revenueData ?? []).reduce((s: number, i: any) => s + (i.total ?? 0), 0)
+  const pendingBalance = (pendingInvoices ?? []).reduce((s: number, i: any) => s + ((i.total ?? 0) - (i.paid_amount ?? 0)), 0)
 
   function daysOverdue(date: Date) {
     return Math.floor((todayStart.getTime() - date.getTime()) / 86400000)
+  }
+
+  // ── Alert conditions por rol ─────────────────────────────────────────────
+  const alertVencidas  = overdueOTs.length > 0
+  const alertBloqueadas = blockedOTs.length > 0
+  const alertRepuestos  = (pendingPartsCount ?? 0) > 0
+  const alertCliente    = blockedClient.length > 0
+
+  const showAlerts =
+    (isManager || isTechLead)   && (alertVencidas || alertBloqueadas || alertRepuestos) ||
+    isReceptionist               && (alertVencidas || alertCliente) ||
+    isBodega                     && alertRepuestos ||
+    isMechanic                   && overdueOTs.length > 0
+
+  // ── Helpers ──────────────────────────────────────────────────────────────
+  function OTRow({ ot, accent }: { ot: typeof ots[0]; accent: string }) {
+    return (
+      <Link href={`/work-orders/${ot.id}`}
+        className="flex items-center justify-between px-4 py-3 hover:bg-gray-50 transition-colors">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className={`w-1.5 h-8 rounded-full shrink-0 ${accent}`} />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-mono text-sm font-bold text-gray-800">{ot.number}</span>
+              <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_COLOR[ot.status as WorkOrderStatus]}`}>
+                {STATUS_LABEL[ot.status as WorkOrderStatus]}
+              </span>
+              {ot.deliveryDate && ot.deliveryDate < todayStart && (
+                <span className="text-xs font-bold text-red-600 bg-red-100 px-2 py-0.5 rounded-full">
+                  {daysOverdue(ot.deliveryDate)}d de retraso
+                </span>
+              )}
+              {ot.deliveryDate && ot.deliveryDate >= todayStart && ot.deliveryDate <= todayEnd && (
+                <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">Hoy</span>
+              )}
+            </div>
+            <p className="text-xs text-gray-500 mt-0.5 truncate">
+              {ot.vehicle?.plate}{ot.vehicle?.brand ? ` · ${ot.vehicle.brand}` : ''}{ot.vehicle?.model ? ` ${ot.vehicle.model}` : ''}
+              {ot.customer ? ` — ${ot.customer.first_name} ${ot.customer.last_name}` : ''}
+            </p>
+          </div>
+        </div>
+        {ot.estimated_delivery_at && (
+          <p className="text-xs text-gray-400 font-medium shrink-0 ml-3">
+            <LocalDateOnly date={ot.estimated_delivery_at} options={{ day: '2-digit', month: 'short' }} />
+          </p>
+        )}
+      </Link>
+    )
   }
 
   return (
@@ -88,314 +163,317 @@ export default async function DashboardPage() {
             <LocalDateOnly date={now} options={{ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }} />
           </p>
         </div>
-        <Link href="/work-orders/new"
-          className="bg-[#FF7316] hover:bg-[#EA580C] text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
-          + Nueva OT
-        </Link>
+        {(isManager || isTechLead || isReceptionist) && (
+          <Link href="/work-orders/new"
+            className="bg-[#FF7316] hover:bg-[#EA580C] text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
+            + Nueva OT
+          </Link>
+        )}
       </div>
 
       {/* ── ALERTAS ── */}
-      {hasAlerts && (
+      {showAlerts && (
         <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 flex flex-wrap gap-4 items-center">
           <span className="text-red-600 font-bold text-sm uppercase tracking-wide shrink-0">⚠ Alertas</span>
-          {overdueOTs.length > 0 && (
+
+          {alertVencidas && (isManager || isTechLead || isReceptionist || isMechanic) && (
             <span className="text-sm text-red-700 font-medium">
               🕐 {overdueOTs.length} entrega{overdueOTs.length !== 1 ? 's' : ''} vencida{overdueOTs.length !== 1 ? 's' : ''}
             </span>
           )}
-          {blockedOTs.length > 0 && (
-            <Link href="/work-orders?status=blocked" className="text-sm text-red-700 font-medium hover:underline">
+          {alertBloqueadas && (isManager || isTechLead) && (
+            <Link href="/work-orders" className="text-sm text-red-700 font-medium hover:underline">
               🔴 {blockedOTs.length} OT{blockedOTs.length !== 1 ? 's' : ''} bloqueada{blockedOTs.length !== 1 ? 's' : ''}
             </Link>
           )}
-          {(pendingPartsCount ?? 0) > 0 && (
+          {alertRepuestos && (isManager || isTechLead || isBodega) && (
             <Link href="/bodega" className="text-sm text-red-700 font-medium hover:underline">
               📦 {pendingPartsCount} repuesto{(pendingPartsCount ?? 0) !== 1 ? 's' : ''} pendiente{(pendingPartsCount ?? 0) !== 1 ? 's' : ''} en bodega
             </Link>
           )}
+          {alertCliente && isReceptionist && (
+            <span className="text-sm text-red-700 font-medium">
+              📞 {blockedClient.length} cliente{blockedClient.length !== 1 ? 's' : ''} esperando respuesta
+            </span>
+          )}
         </div>
       )}
 
-      {/* ── ENTREGAS ── */}
-      <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
-          <p className="font-semibold text-gray-800">Entregas</p>
-          <div className="flex gap-2 text-xs">
-            {overdueOTs.length > 0 && (
-              <span className="bg-red-100 text-red-700 font-semibold px-2 py-0.5 rounded-full">
-                {overdueOTs.length} vencida{overdueOTs.length !== 1 ? 's' : ''}
-              </span>
-            )}
-            {todayOTs.length > 0 && (
-              <span className="bg-amber-100 text-amber-700 font-semibold px-2 py-0.5 rounded-full">
-                {todayOTs.length} hoy
-              </span>
-            )}
-            {readyOTs.length > 0 && (
-              <span className="bg-emerald-100 text-emerald-700 font-semibold px-2 py-0.5 rounded-full">
-                {readyOTs.length} listas
-              </span>
-            )}
-          </div>
-        </div>
-
-        {overdueOTs.length === 0 && todayOTs.length === 0 && readyOTs.length === 0 && upcomingOTs.length === 0 ? (
-          <p className="text-sm text-gray-400 py-8 text-center">Sin entregas pendientes</p>
-        ) : (
-          <div className="divide-y divide-gray-50">
-            {/* Vencidas */}
-            {overdueOTs.map(ot => (
-              <Link key={ot.id} href={`/work-orders/${ot.id}`}
-                className="flex items-center justify-between px-4 py-3 hover:bg-red-50/50 transition-colors">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-1.5 h-8 rounded-full bg-red-500 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-sm font-bold text-gray-800">{ot.number}</span>
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_COLOR[ot.status as WorkOrderStatus]}`}>
-                        {STATUS_LABEL[ot.status as WorkOrderStatus]}
-                      </span>
-                      <span className="text-xs font-bold text-red-600 bg-red-100 px-2 py-0.5 rounded-full">
-                        {daysOverdue(ot.deliveryDate!)}d de retraso
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-500 mt-0.5 truncate">
-                      {ot.vehicle?.plate}{ot.vehicle?.brand ? ` · ${ot.vehicle.brand}` : ''}{ot.vehicle?.model ? ` ${ot.vehicle.model}` : ''}
-                      {ot.customer ? ` — ${ot.customer.first_name} ${ot.customer.last_name}` : ''}
-                    </p>
-                  </div>
-                </div>
-                <p className="text-xs text-red-500 font-medium shrink-0 ml-3">
-                  <LocalDateOnly date={ot.estimated_delivery_at} options={{ day: '2-digit', month: 'short' }} />
-                </p>
-              </Link>
-            ))}
-
-            {/* Hoy */}
-            {todayOTs.map(ot => (
-              <Link key={ot.id} href={`/work-orders/${ot.id}`}
-                className="flex items-center justify-between px-4 py-3 hover:bg-amber-50/50 transition-colors">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-1.5 h-8 rounded-full bg-amber-400 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-sm font-bold text-gray-800">{ot.number}</span>
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_COLOR[ot.status as WorkOrderStatus]}`}>
-                        {STATUS_LABEL[ot.status as WorkOrderStatus]}
-                      </span>
-                      <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">Hoy</span>
-                    </div>
-                    <p className="text-xs text-gray-500 mt-0.5 truncate">
-                      {ot.vehicle?.plate}{ot.vehicle?.brand ? ` · ${ot.vehicle.brand}` : ''}{ot.vehicle?.model ? ` ${ot.vehicle.model}` : ''}
-                      {ot.customer ? ` — ${ot.customer.first_name} ${ot.customer.last_name}` : ''}
-                    </p>
-                  </div>
-                </div>
-                <p className="text-xs text-amber-600 font-medium shrink-0 ml-3">
-                  <LocalDateOnly date={ot.estimated_delivery_at} options={{ hour: '2-digit', minute: '2-digit' }} />
-                </p>
-              </Link>
-            ))}
-
-            {/* Listas sin fecha o con fecha futura */}
-            {readyOTs
-              .filter(ot => !ot.deliveryDate || ot.deliveryDate > todayEnd)
-              .map(ot => (
-                <Link key={ot.id} href={`/work-orders/${ot.id}`}
-                  className="flex items-center justify-between px-4 py-3 hover:bg-emerald-50/50 transition-colors">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-1.5 h-8 rounded-full bg-emerald-500 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono text-sm font-bold text-gray-800">{ot.number}</span>
-                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_COLOR[ot.status as WorkOrderStatus]}`}>
-                          {STATUS_LABEL[ot.status as WorkOrderStatus]}
-                        </span>
-                      </div>
-                      <p className="text-xs text-gray-500 mt-0.5 truncate">
-                        {ot.vehicle?.plate}{ot.vehicle?.brand ? ` · ${ot.vehicle.brand}` : ''}{ot.vehicle?.model ? ` ${ot.vehicle.model}` : ''}
-                        {ot.customer ? ` — ${ot.customer.first_name} ${ot.customer.last_name}` : ''}
-                      </p>
-                    </div>
-                  </div>
-                  {ot.estimated_delivery_at && (
-                    <p className="text-xs text-emerald-600 font-medium shrink-0 ml-3">
-                      <LocalDateOnly date={ot.estimated_delivery_at} options={{ day: '2-digit', month: 'short' }} />
-                    </p>
-                  )}
-                </Link>
-              ))}
-
-            {/* Próximas con fecha */}
-            {upcomingOTs
-              .filter(ot => !['ready_for_delivery','quality_control'].includes(ot.status))
-              .slice(0, 3)
-              .map(ot => (
-                <Link key={ot.id} href={`/work-orders/${ot.id}`}
-                  className="flex items-center justify-between px-4 py-3 hover:bg-gray-50 transition-colors">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-1.5 h-8 rounded-full bg-blue-300 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono text-sm font-bold text-gray-800">{ot.number}</span>
-                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_COLOR[ot.status as WorkOrderStatus]}`}>
-                          {STATUS_LABEL[ot.status as WorkOrderStatus]}
-                        </span>
-                      </div>
-                      <p className="text-xs text-gray-500 mt-0.5 truncate">
-                        {ot.vehicle?.plate}{ot.vehicle?.brand ? ` · ${ot.vehicle.brand}` : ''}{ot.vehicle?.model ? ` ${ot.vehicle.model}` : ''}
-                        {ot.customer ? ` — ${ot.customer.first_name} ${ot.customer.last_name}` : ''}
-                      </p>
-                    </div>
-                  </div>
-                  <p className="text-xs text-blue-500 font-medium shrink-0 ml-3">
-                    <LocalDateOnly date={ot.estimated_delivery_at} options={{ day: '2-digit', month: 'short' }} />
-                  </p>
-                </Link>
-              ))}
-          </div>
-        )}
-      </div>
-
-      {/* ── OPERACIÓN EN VIVO ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-
-        {/* En ejecución */}
-        <div className="bg-white border border-gray-200 rounded-xl p-4">
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">En ejecución</p>
-            <span className="text-lg font-bold text-emerald-600">{inProgOTs.filter(o => o.status === 'in_execution').length}</span>
-          </div>
-          <div className="space-y-1.5">
-            {inProgOTs.filter(o => o.status === 'in_execution').slice(0, 4).map(ot => (
-              <Link key={ot.id} href={`/work-orders/${ot.id}`}
-                className="block text-xs text-gray-700 hover:text-[#FF7316] transition-colors truncate">
-                <span className="font-mono font-bold">{ot.number}</span>
-                {ot.vehicle?.plate ? ` · ${ot.vehicle.plate}` : ''}
-                {ot.customer ? ` — ${ot.customer.first_name}` : ''}
-              </Link>
-            ))}
-            {inProgOTs.filter(o => o.status === 'in_execution').length > 4 && (
-              <Link href="/taller" className="text-xs text-gray-400 hover:text-gray-700">
-                +{inProgOTs.filter(o => o.status === 'in_execution').length - 4} más → Tablero
-              </Link>
-            )}
-            {inProgOTs.filter(o => o.status === 'in_execution').length === 0 && (
-              <p className="text-xs text-gray-300">Sin OTs en ejecución</p>
-            )}
-          </div>
-        </div>
-
-        {/* En diagnóstico / Recibidas */}
-        <div className="bg-white border border-gray-200 rounded-xl p-4">
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Diagnóstico / Recibidas</p>
-            <span className="text-lg font-bold text-blue-600">
-              {inProgOTs.filter(o => ['in_diagnosis','received'].includes(o.status)).length}
-            </span>
-          </div>
-          <div className="space-y-1.5">
-            {inProgOTs.filter(o => ['in_diagnosis','received'].includes(o.status)).slice(0, 4).map(ot => (
-              <Link key={ot.id} href={`/work-orders/${ot.id}`}
-                className="block text-xs text-gray-700 hover:text-[#FF7316] transition-colors">
-                <span className="font-mono font-bold">{ot.number}</span>
-                <span className={`ml-1.5 text-xs px-1.5 py-0.5 rounded-full font-medium ${STATUS_COLOR[ot.status as WorkOrderStatus]}`}>
-                  {STATUS_LABEL[ot.status as WorkOrderStatus]}
-                </span>
-              </Link>
-            ))}
-            {inProgOTs.filter(o => ['in_diagnosis','received'].includes(o.status)).length === 0 && (
-              <p className="text-xs text-gray-300">Sin actividad</p>
-            )}
-          </div>
-        </div>
-
-        {/* Pendientes (cotización / autorización / por iniciar) */}
-        <div className="bg-white border border-gray-200 rounded-xl p-4">
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Esperando acción</p>
-            <span className="text-lg font-bold text-amber-600">{pendingOTs.length}</span>
-          </div>
-          <div className="space-y-1.5">
-            {pendingOTs.slice(0, 4).map(ot => (
-              <Link key={ot.id} href={`/work-orders/${ot.id}`}
-                className="block text-xs text-gray-700 hover:text-[#FF7316] transition-colors">
-                <span className="font-mono font-bold">{ot.number}</span>
-                <span className={`ml-1.5 text-xs px-1.5 py-0.5 rounded-full font-medium ${STATUS_COLOR[ot.status as WorkOrderStatus]}`}>
-                  {STATUS_LABEL[ot.status as WorkOrderStatus]}
-                </span>
-              </Link>
-            ))}
-            {pendingOTs.length > 4 && (
-              <Link href="/work-orders" className="text-xs text-gray-400 hover:text-gray-700">
-                +{pendingOTs.length - 4} más →
-              </Link>
-            )}
-            {pendingOTs.length === 0 && (
-              <p className="text-xs text-gray-300">Sin pendientes</p>
-            )}
-          </div>
-        </div>
-
-        {/* Bloqueadas */}
-        <div className={`rounded-xl p-4 border ${blockedOTs.length > 0 ? 'bg-red-50 border-red-200' : 'bg-white border-gray-200'}`}>
-          <div className="flex items-center justify-between mb-3">
-            <p className={`text-xs font-semibold uppercase tracking-wide ${blockedOTs.length > 0 ? 'text-red-600' : 'text-gray-500'}`}>
-              Bloqueadas
+      {/* ── BODEGA: vista enfocada en repuestos ── */}
+      {isBodega && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className={`rounded-xl p-5 border ${(pendingPartsCount ?? 0) > 0 ? 'bg-orange-50 border-orange-200' : 'bg-white border-gray-200'}`}>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Repuestos pendientes</p>
+            <p className={`text-5xl font-bold mt-1 ${(pendingPartsCount ?? 0) > 0 ? 'text-[#FF7316]' : 'text-gray-200'}`}>
+              {pendingPartsCount ?? 0}
             </p>
-            <span className={`text-lg font-bold ${blockedOTs.length > 0 ? 'text-red-600' : 'text-gray-300'}`}>
-              {blockedOTs.length}
-            </span>
+            <Link href="/bodega" className="mt-3 inline-block text-sm font-medium text-[#FF7316] hover:underline">
+              Ir al despacho →
+            </Link>
           </div>
-          <div className="space-y-1.5">
-            {blockedOTs.map(ot => (
-              <Link key={ot.id} href={`/work-orders/${ot.id}`}
-                className="block text-xs text-red-700 hover:text-red-900 transition-colors">
-                <span className="font-mono font-bold">{ot.number}</span>
-                {' · '}
-                {ot.status === 'blocked_parts'
-                  ? '📦 Repuestos'
-                  : ot.status === 'blocked_technician'
-                    ? '👷 Técnico'
-                    : '📞 Cliente'}
-              </Link>
-            ))}
-            {blockedOTs.length === 0 && (
-              <p className="text-xs text-gray-300">Sin bloqueos ✓</p>
+          <div className={`rounded-xl p-5 border ${blockedParts.length > 0 ? 'bg-red-50 border-red-200' : 'bg-white border-gray-200'}`}>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">OTs bloqueadas por repuestos</p>
+            {blockedParts.length === 0 ? (
+              <p className="text-sm text-gray-300">Sin bloqueos ✓</p>
+            ) : (
+              <div className="space-y-1.5">
+                {blockedParts.map(ot => (
+                  <Link key={ot.id} href={`/work-orders/${ot.id}`}
+                    className="block text-sm font-mono font-bold text-red-700 hover:underline">
+                    {ot.number}
+                    <span className="font-normal text-xs text-gray-500 ml-2">
+                      {ot.vehicle?.plate}{ot.customer ? ` · ${ot.customer.first_name}` : ''}
+                    </span>
+                  </Link>
+                ))}
+              </div>
             )}
           </div>
         </div>
-      </div>
+      )}
 
-      {/* ── KPIs + Quick actions + Invoices ── */}
+      {/* ── MECÁNICO: mis OTs asignadas ── */}
+      {isMechanic && (
+        <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
+            <p className="font-semibold text-gray-800">Mis OTs asignadas</p>
+            <Link href="/taller" className="text-xs text-[#FF7316] hover:underline">Tablero →</Link>
+          </div>
+          {ots.length === 0 ? (
+            <p className="text-sm text-gray-400 py-8 text-center">Sin OTs asignadas actualmente</p>
+          ) : (
+            <div className="divide-y divide-gray-50">
+              {ots.map(ot => (
+                <OTRow key={ot.id} ot={ot}
+                  accent={ot.status === 'in_execution' ? 'bg-emerald-500' : (ot.deliveryDate && ot.deliveryDate < todayStart) ? 'bg-red-500' : 'bg-blue-400'} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── RECEPCIONISTA: clientes esperando respuesta ── */}
+      {isReceptionist && blockedClient.length > 0 && (
+        <div className="bg-white border border-amber-200 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-amber-100 bg-amber-50">
+            <p className="font-semibold text-amber-800 text-sm">📞 Clientes que necesitan atención</p>
+            <p className="text-xs text-amber-600 mt-0.5">Llama para confirmar, autorizar o informar</p>
+          </div>
+          <div className="divide-y divide-gray-50">
+            {blockedClient.map(ot => (
+              <OTRow key={ot.id} ot={ot} accent="bg-amber-400" />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── ENTREGAS (manager, tech_lead, receptionist) ── */}
+      {(isManager || isTechLead || isReceptionist) && (
+        <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
+            <p className="font-semibold text-gray-800">Entregas</p>
+            <div className="flex gap-2 text-xs">
+              {overdueOTs.length > 0 && (
+                <span className="bg-red-100 text-red-700 font-semibold px-2 py-0.5 rounded-full">
+                  {overdueOTs.length} vencida{overdueOTs.length !== 1 ? 's' : ''}
+                </span>
+              )}
+              {todayOTs.length > 0 && (
+                <span className="bg-amber-100 text-amber-700 font-semibold px-2 py-0.5 rounded-full">
+                  {todayOTs.length} hoy
+                </span>
+              )}
+              {readyOTs.filter(o => !o.deliveryDate || o.deliveryDate > todayEnd).length > 0 && (
+                <span className="bg-emerald-100 text-emerald-700 font-semibold px-2 py-0.5 rounded-full">
+                  {readyOTs.filter(o => !o.deliveryDate || o.deliveryDate > todayEnd).length} lista{readyOTs.filter(o => !o.deliveryDate || o.deliveryDate > todayEnd).length !== 1 ? 's' : ''}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {overdueOTs.length === 0 && todayOTs.length === 0 && readyOTs.length === 0 && upcomingOTs.length === 0 ? (
+            <p className="text-sm text-gray-400 py-8 text-center">Sin entregas pendientes</p>
+          ) : (
+            <div className="divide-y divide-gray-50">
+              {overdueOTs.map(ot => <OTRow key={ot.id} ot={ot} accent="bg-red-500" />)}
+              {todayOTs.map(ot => <OTRow key={ot.id} ot={ot} accent="bg-amber-400" />)}
+              {readyOTs.filter(o => !o.deliveryDate || o.deliveryDate > todayEnd).map(ot => (
+                <OTRow key={ot.id} ot={ot} accent="bg-emerald-500" />
+              ))}
+              {upcomingOTs.filter(o => !['ready_for_delivery','quality_control'].includes(o.status)).slice(0, 3).map(ot => (
+                <OTRow key={ot.id} ot={ot} accent="bg-blue-300" />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── OPERACIÓN EN VIVO (manager + tech_lead) ── */}
+      {isOperational && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+
+          {/* En ejecución */}
+          <div className="bg-white border border-gray-200 rounded-xl p-4">
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">En ejecución</p>
+              <span className="text-lg font-bold text-emerald-600">{inExecOTs.length}</span>
+            </div>
+            <div className="space-y-1.5">
+              {inExecOTs.slice(0, 4).map(ot => (
+                <Link key={ot.id} href={`/work-orders/${ot.id}`}
+                  className="block text-xs text-gray-700 hover:text-[#FF7316] transition-colors truncate">
+                  <span className="font-mono font-bold">{ot.number}</span>
+                  {ot.vehicle?.plate ? ` · ${ot.vehicle.plate}` : ''}
+                  {ot.customer ? ` — ${ot.customer.first_name}` : ''}
+                </Link>
+              ))}
+              {inExecOTs.length > 4 && (
+                <Link href="/taller" className="text-xs text-gray-400 hover:text-gray-700">
+                  +{inExecOTs.length - 4} más → Tablero
+                </Link>
+              )}
+              {inExecOTs.length === 0 && <p className="text-xs text-gray-300">Sin OTs en ejecución</p>}
+            </div>
+          </div>
+
+          {/* Diagnóstico / Recibidas */}
+          <div className="bg-white border border-gray-200 rounded-xl p-4">
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Diagnóstico / Recibidas</p>
+              <span className="text-lg font-bold text-blue-600">{diagOTs.length}</span>
+            </div>
+            <div className="space-y-1.5">
+              {diagOTs.slice(0, 4).map(ot => (
+                <Link key={ot.id} href={`/work-orders/${ot.id}`}
+                  className="block text-xs text-gray-700 hover:text-[#FF7316] transition-colors">
+                  <span className="font-mono font-bold">{ot.number}</span>
+                  <span className={`ml-1.5 text-xs px-1.5 py-0.5 rounded-full font-medium ${STATUS_COLOR[ot.status as WorkOrderStatus]}`}>
+                    {STATUS_LABEL[ot.status as WorkOrderStatus]}
+                  </span>
+                </Link>
+              ))}
+              {diagOTs.length === 0 && <p className="text-xs text-gray-300">Sin actividad</p>}
+            </div>
+          </div>
+
+          {/* Esperando acción */}
+          <div className="bg-white border border-gray-200 rounded-xl p-4">
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Esperando acción</p>
+              <span className="text-lg font-bold text-amber-600">{pendingOTs.length}</span>
+            </div>
+            <div className="space-y-1.5">
+              {pendingOTs.slice(0, 4).map(ot => (
+                <Link key={ot.id} href={`/work-orders/${ot.id}`}
+                  className="block text-xs text-gray-700 hover:text-[#FF7316] transition-colors">
+                  <span className="font-mono font-bold">{ot.number}</span>
+                  <span className={`ml-1.5 text-xs px-1.5 py-0.5 rounded-full font-medium ${STATUS_COLOR[ot.status as WorkOrderStatus]}`}>
+                    {STATUS_LABEL[ot.status as WorkOrderStatus]}
+                  </span>
+                </Link>
+              ))}
+              {pendingOTs.length > 4 && (
+                <Link href="/work-orders" className="text-xs text-gray-400 hover:text-gray-700">
+                  +{pendingOTs.length - 4} más →
+                </Link>
+              )}
+              {pendingOTs.length === 0 && <p className="text-xs text-gray-300">Sin pendientes</p>}
+            </div>
+          </div>
+
+          {/* Bloqueadas */}
+          <div className={`rounded-xl p-4 border ${blockedOTs.length > 0 ? 'bg-red-50 border-red-200' : 'bg-white border-gray-200'}`}>
+            <div className="flex items-center justify-between mb-3">
+              <p className={`text-xs font-semibold uppercase tracking-wide ${blockedOTs.length > 0 ? 'text-red-600' : 'text-gray-500'}`}>
+                Bloqueadas
+              </p>
+              <span className={`text-lg font-bold ${blockedOTs.length > 0 ? 'text-red-600' : 'text-gray-300'}`}>
+                {blockedOTs.length}
+              </span>
+            </div>
+            <div className="space-y-1.5">
+              {blockedOTs.map(ot => (
+                <Link key={ot.id} href={`/work-orders/${ot.id}`}
+                  className="block text-xs text-red-700 hover:text-red-900 transition-colors">
+                  <span className="font-mono font-bold">{ot.number}</span>
+                  {' · '}
+                  {ot.status === 'blocked_parts' ? '📦 Repuestos'
+                    : ot.status === 'blocked_technician' ? '👷 Técnico'
+                    : '📞 Cliente'}
+                </Link>
+              ))}
+              {blockedOTs.length === 0 && <p className="text-xs text-gray-300">Sin bloqueos ✓</p>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── RECEPCIONISTA: recién llegadas ── */}
+      {isReceptionist && diagOTs.length > 0 && (
+        <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-gray-100">
+            <p className="font-semibold text-gray-800 text-sm">🔍 En diagnóstico / recién recibidas</p>
+          </div>
+          <div className="divide-y divide-gray-50">
+            {diagOTs.map(ot => <OTRow key={ot.id} ot={ot} accent="bg-blue-400" />)}
+          </div>
+        </div>
+      )}
+
+      {/* ── KPIs + QUICK ACTIONS ── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
 
         {/* KPIs */}
-        <div className="grid grid-cols-2 gap-3 lg:col-span-1">
+        <div className="grid grid-cols-2 gap-3">
+          {/* OTs: todos los roles */}
           <div className="bg-white border border-gray-200 rounded-xl p-4">
-            <p className="text-xs text-gray-400 uppercase tracking-wide">OTs activas</p>
+            <p className="text-xs text-gray-400 uppercase tracking-wide">
+              {isMechanic ? 'Mis OTs' : 'OTs activas'}
+            </p>
             <p className="text-3xl font-bold text-gray-900 mt-1">{ots.length}</p>
-            {draftOTs.length > 0 && (
-              <p className="text-xs text-gray-400 mt-1">{draftOTs.length} en borrador</p>
+            {overdueOTs.length > 0 && (
+              <p className="text-xs text-red-500 mt-1">{overdueOTs.length} vencida{overdueOTs.length !== 1 ? 's' : ''}</p>
             )}
           </div>
-          <div className="bg-white border border-gray-200 rounded-xl p-4">
-            <p className="text-xs text-gray-400 uppercase tracking-wide">Repuestos</p>
-            <p className="text-3xl font-bold text-gray-900 mt-1">{pendingPartsCount ?? 0}</p>
-            <Link href="/bodega" className="text-xs text-[#FF7316] hover:underline mt-1 inline-block">
-              Ir a bodega →
-            </Link>
-          </div>
-          <div className="bg-white border border-gray-200 rounded-xl p-4">
-            <p className="text-xs text-gray-400 uppercase tracking-wide">Ingresos mes</p>
-            <p className="text-xl font-bold text-gray-900 mt-1">${monthRev.toLocaleString('es-CO')}</p>
-            <p className="text-xs text-gray-400 mt-1">{(revenueData ?? []).length} facturas pagadas</p>
-          </div>
-          <Link href="/billing" className="bg-white border border-gray-200 rounded-xl p-4 hover:border-gray-300 transition-colors">
-            <p className="text-xs text-gray-400 uppercase tracking-wide">Saldo pendiente</p>
-            <p className="text-xl font-bold text-amber-600 mt-1">${pendingBalance.toLocaleString('es-CO')}</p>
-            <p className="text-xs text-gray-400 mt-1">{(pendingInvoices ?? []).length} facturas abiertas</p>
-          </Link>
+
+          {/* Repuestos: manager, tech_lead, bodega */}
+          {(isManager || isTechLead || isBodega) && (
+            <div className="bg-white border border-gray-200 rounded-xl p-4">
+              <p className="text-xs text-gray-400 uppercase tracking-wide">Repuestos</p>
+              <p className={`text-3xl font-bold mt-1 ${(pendingPartsCount ?? 0) > 0 ? 'text-[#FF7316]' : 'text-gray-900'}`}>
+                {pendingPartsCount ?? 0}
+              </p>
+              <Link href="/bodega" className="text-xs text-[#FF7316] hover:underline mt-1 inline-block">
+                Ir a bodega →
+              </Link>
+            </div>
+          )}
+
+          {/* Para entregar hoy: recepcionista */}
+          {isReceptionist && (
+            <div className="bg-white border border-gray-200 rounded-xl p-4">
+              <p className="text-xs text-gray-400 uppercase tracking-wide">Para entregar hoy</p>
+              <p className={`text-3xl font-bold mt-1 ${todayOTs.length > 0 ? 'text-amber-600' : 'text-gray-200'}`}>
+                {todayOTs.length}
+              </p>
+            </div>
+          )}
+
+          {/* Financiero: solo owner/admin */}
+          {showFinancial && (
+            <>
+              <div className="bg-white border border-gray-200 rounded-xl p-4">
+                <p className="text-xs text-gray-400 uppercase tracking-wide">Ingresos mes</p>
+                <p className="text-xl font-bold text-gray-900 mt-1">${monthRev.toLocaleString('es-CO')}</p>
+                <p className="text-xs text-gray-400 mt-1">{(revenueData ?? []).length} pagadas</p>
+              </div>
+              <Link href="/billing" className="bg-white border border-gray-200 rounded-xl p-4 hover:border-gray-300 transition-colors">
+                <p className="text-xs text-gray-400 uppercase tracking-wide">Saldo pendiente</p>
+                <p className="text-xl font-bold text-amber-600 mt-1">${pendingBalance.toLocaleString('es-CO')}</p>
+                <p className="text-xs text-gray-400 mt-1">{(pendingInvoices ?? []).length} facturas</p>
+              </Link>
+            </>
+          )}
         </div>
 
         {/* Quick actions */}
@@ -403,44 +481,60 @@ export default async function DashboardPage() {
           <p className="text-sm font-semibold text-gray-700 mb-3">Acciones rápidas</p>
           <div className="grid grid-cols-2 gap-2">
             {[
-              { href: '/work-orders/new',  label: 'Nueva OT',      icon: '📋' },
-              { href: '/customers/new',    label: 'Nuevo cliente', icon: '👤' },
-              { href: '/vehicles/new',     label: 'Nuevo vehículo',icon: '🚗' },
-              { href: '/appointments/new', label: 'Nueva cita',    icon: '📅' },
-              { href: '/taller',           label: 'Tablero taller',icon: '🏭' },
-              { href: '/bodega',           label: 'Despacho',      icon: '📦' },
-            ].map(a => (
-              <Link key={a.href} href={a.href}
-                className="flex items-center gap-2 p-2.5 rounded-lg border border-gray-100 hover:border-gray-300 hover:bg-gray-50 transition-all text-sm text-gray-700">
-                <span className="text-base leading-none">{a.icon}</span>
-                <span className="font-medium text-xs">{a.label}</span>
-              </Link>
-            ))}
+              { href: '/work-orders/new',  label: 'Nueva OT',       icon: '📋', roles: ['owner','admin','shop_manager','technical_lead','receptionist'] },
+              { href: '/customers/new',    label: 'Nuevo cliente',  icon: '👤', roles: ['owner','admin','shop_manager','receptionist'] },
+              { href: '/vehicles/new',     label: 'Nuevo vehículo', icon: '🚗', roles: ['owner','admin','shop_manager','receptionist'] },
+              { href: '/appointments/new', label: 'Nueva cita',     icon: '📅', roles: ['owner','admin','shop_manager','receptionist'] },
+              { href: '/taller',           label: 'Tablero taller', icon: '🏭', roles: ['owner','admin','shop_manager','technical_lead','mechanic'] },
+              { href: '/bodega',           label: 'Despacho',       icon: '📦', roles: ['owner','admin','shop_manager','parts_manager','bodega'] },
+            ]
+              .filter(a => a.roles.includes(role))
+              .map(a => (
+                <Link key={a.href} href={a.href}
+                  className="flex items-center gap-2 p-2.5 rounded-lg border border-gray-100 hover:border-gray-300 hover:bg-gray-50 transition-all">
+                  <span className="text-base leading-none">{a.icon}</span>
+                  <span className="font-medium text-xs text-gray-700">{a.label}</span>
+                </Link>
+              ))}
           </div>
         </div>
 
-        {/* Facturas pendientes */}
-        <div className="bg-white border border-gray-200 rounded-xl p-4">
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-sm font-semibold text-gray-700">Facturas pendientes</p>
-            <Link href="/billing" className="text-xs text-gray-400 hover:underline">Ver todas →</Link>
-          </div>
-          {(pendingInvoices ?? []).length === 0 ? (
-            <p className="text-xs text-gray-300 py-4 text-center">Sin facturas pendientes</p>
-          ) : (
-            <div className="space-y-2">
-              {pendingInvoices!.map((inv: any) => (
-                <Link key={inv.id} href={`/billing/${inv.id}`}
-                  className="flex justify-between items-center py-1.5 px-2 rounded-lg hover:bg-amber-50 transition-colors">
-                  <span className="text-xs font-mono font-bold text-gray-700">#{inv.number}</span>
-                  <span className="text-xs font-semibold text-amber-700">
-                    ${((inv.total ?? 0) - (inv.paid_amount ?? 0)).toLocaleString('es-CO')}
-                  </span>
-                </Link>
-              ))}
+        {/* Facturas pendientes: solo owner/admin */}
+        {showFinancial && (
+          <div className="bg-white border border-gray-200 rounded-xl p-4">
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-sm font-semibold text-gray-700">Facturas pendientes</p>
+              <Link href="/billing" className="text-xs text-gray-400 hover:underline">Ver todas →</Link>
             </div>
-          )}
-        </div>
+            {(pendingInvoices ?? []).length === 0 ? (
+              <p className="text-xs text-gray-300 py-4 text-center">Sin facturas pendientes</p>
+            ) : (
+              <div className="space-y-2">
+                {(pendingInvoices ?? []).map((inv: any) => (
+                  <Link key={inv.id} href={`/billing/${inv.id}`}
+                    className="flex justify-between items-center py-1.5 px-2 rounded-lg hover:bg-amber-50 transition-colors">
+                    <span className="text-xs font-mono font-bold text-gray-700">#{inv.number}</span>
+                    <span className="text-xs font-semibold text-amber-700">
+                      ${((inv.total ?? 0) - (inv.paid_amount ?? 0)).toLocaleString('es-CO')}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Bodega: acceso directo prominente si no tiene financiero */}
+        {isBodega && (
+          <Link href="/bodega"
+            className="bg-[#FF7316] hover:bg-[#EA580C] text-white rounded-xl p-4 flex flex-col justify-between transition-colors">
+            <p className="text-sm font-semibold opacity-90">Despacho de repuestos</p>
+            <div>
+              <p className="text-4xl font-bold">{pendingPartsCount ?? 0}</p>
+              <p className="text-sm opacity-80 mt-0.5">ítem{(pendingPartsCount ?? 0) !== 1 ? 's' : ''} por despachar</p>
+            </div>
+          </Link>
+        )}
       </div>
     </div>
   )
