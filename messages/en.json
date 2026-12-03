@@ -6,10 +6,12 @@
     "vehicles": "Vehicles",
     "appointments": "Appointments",
     "inventory": "Inventory",
+    "bodega": "Dispatch",
     "billing": "Billing",
     "reports": "Reports",
     "settings": "Settings",
     "platform": "Platform",
+    "taller": "Board",
     "superadmin": "Superadmin"
   },
   "sidebar": {

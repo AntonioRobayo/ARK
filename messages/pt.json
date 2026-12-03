@@ -6,10 +6,12 @@
     "vehicles": "Veículos",
     "appointments": "Agenda",
     "inventory": "Estoque",
+    "bodega": "Despacho",
     "billing": "Faturamento",
     "reports": "Relatórios",
     "settings": "Configurações",
     "platform": "Plataforma",
+    "taller": "Quadro",
     "superadmin": "Superadmin"
   },
   "sidebar": {

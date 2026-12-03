@@ -16,6 +16,8 @@ import { FindingsSection } from '@/components/work-orders/FindingsSection'
 import { CustomerPartsSection } from '@/components/work-orders/CustomerPartsSection'
 import { AutoRefreshOnce } from '@/components/work-orders/AutoRefreshOnce'
 import { Collapsible } from '@/components/ui/Collapsible'
+import { AssignmentsSection } from './AssignmentsSection'
+import { OTRouteSection } from './OTRouteSection'
 
 export default async function WorkOrderDetailPage({
   params,
@@ -43,6 +45,7 @@ export default async function WorkOrderDetailPage({
     { data: auditLog },
     { data: customerParts },
     { data: custodyItems },
+    { data: myProfile },
   ] = await Promise.all([
     adminClient
       .from('work_order')
@@ -105,21 +108,43 @@ export default async function WorkOrderDetailPage({
       .select('id, description, location')
       .eq('work_order_id', id)
       .order('created_at', { ascending: true }),
+    adminClient.from('user_profile').select('tenant_id, role').eq('id', user.id).single(),
   ])
 
   if (!ot) notFound()
 
-  // Check if Drive is enabled for this tenant
-  const { data: myProfile } = await adminClient.from('user_profile').select('tenant_id').eq('id', user.id).single()
-  let driveEnabled = false
-  if (myProfile?.tenant_id) {
-    const { data: tenantDrive } = await adminClient
-      .from('tenants')
-      .select('gdrive_enabled')
-      .eq('id', myProfile.tenant_id)
-      .single()
-    driveEnabled = tenantDrive?.gdrive_enabled ?? false
-  }
+  // Drive + assignments — all independent of each other, run in parallel
+  const tenantId = myProfile?.tenant_id
+  const [
+    { data: tenantDrive },
+    { data: otAssignments },
+    { data: workshopAreas },
+    { data: workshopTechs },
+    { data: otAreaRoute },
+  ] = await Promise.all([
+    tenantId
+      ? adminClient.from('tenants').select('gdrive_enabled').eq('id', tenantId).single()
+      : Promise.resolve({ data: null }),
+    adminClient
+      .from('ot_assignment')
+      .select('id, status, started_at, finished_at, notes, ot_area_route_id, area:area_id(id, name, color), technician:technician_id(id, first_name, last_name)')
+      .eq('work_order_id', id)
+      .order('created_at', { ascending: true }),
+    tenantId
+      ? adminClient.from('workshop_area').select('id, name, color').eq('tenant_id', tenantId).eq('is_active', true).order('sort_order')
+      : Promise.resolve({ data: [] }),
+    tenantId
+      ? adminClient.from('user_profile').select('id, first_name, last_name, role').eq('tenant_id', tenantId).in('role', ['mechanic','shop_manager','owner','admin']).order('first_name')
+      : Promise.resolve({ data: [] }),
+    adminClient
+      .from('ot_area_route')
+      .select('id, area_id, order, status, started_at, finished_at, notes, area:area_id(id, name, color)')
+      .eq('work_order_id', id)
+      .order('order', { ascending: true }),
+  ])
+  const driveEnabled = tenantDrive?.gdrive_enabled ?? false
+
+  const canEditAssignments = ['owner','admin','shop_manager','technical_lead','receptionist'].includes(myProfile?.role ?? '')
 
   const t = await getTranslations('workOrders')
   const transitions = STATUS_TRANSITIONS[ot.status as WorkOrderStatus] ?? []
@@ -465,6 +490,46 @@ export default async function WorkOrderDetailPage({
                 <span>📅</span> {t('detail.scheduleAppointment')}
               </Link>
             </div>
+          </div>
+
+          {/* Ruta de áreas */}
+          <div className="bg-white border border-gray-200 rounded-xl p-4">
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Ruta</p>
+              {(workshopAreas ?? []).length > 0 && (
+                <a href="/taller" className="text-xs text-slate-500 hover:underline">Ver tablero →</a>
+              )}
+            </div>
+            <OTRouteSection
+              workOrderId={id}
+              route={(otAreaRoute ?? []).map((r: any) => ({
+                ...r,
+                area: Array.isArray(r.area) ? r.area[0] ?? null : r.area,
+              }))}
+              availableAreas={workshopAreas ?? []}
+              availableTechnicians={workshopTechs ?? []}
+              assignments={(otAssignments ?? []).map((a: any) => ({
+                ...a,
+                technician: Array.isArray(a.technician) ? a.technician[0] : a.technician,
+              }))}
+              canEdit={canEditAssignments}
+            />
+          </div>
+
+          {/* Equipo — asignaciones multi-técnico */}
+          <div className="bg-white border border-gray-200 rounded-xl p-4">
+            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">Equipo</p>
+            <AssignmentsSection
+              workOrderId={id}
+              assignments={(otAssignments ?? []).map((a: any) => ({
+                ...a,
+                area: Array.isArray(a.area) ? a.area[0] ?? null : a.area,
+                technician: Array.isArray(a.technician) ? a.technician[0] : a.technician,
+              }))}
+              availableTechnicians={workshopTechs ?? []}
+              areas={workshopAreas ?? []}
+              canEdit={canEditAssignments}
+            />
           </div>
 
           {/* Repuestos del cliente + Objetos en custodia */}
