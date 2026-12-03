@@ -1,6 +1,13 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { redirect } from 'next/navigation'
+
+export async function portalLogout() {
+  const supabase = await createClient()
+  await supabase.auth.signOut()
+  redirect('/portal/auth')
+}
 
 export async function sendMagicLink(
   _prevState: { sent: boolean; error: string | null },

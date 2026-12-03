@@ -22,7 +22,24 @@ interface VehicleRow {
   year: number | null
   color: string | null
   vehicle_type: string
-  customer_id: string | null
+  soat_expiry_date: string | null
+  tecnomecanica_expiry_date: string | null
+}
+
+function getDocAlert(dateStr: string | null): { level: 'expired' | 'warning' | null; daysLeft: number } {
+  if (!dateStr) return { level: null, daysLeft: Infinity }
+  const expiry = new Date(dateStr)
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  expiry.setHours(0, 0, 0, 0)
+  const daysLeft = Math.floor((expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+  if (daysLeft < 0) return { level: 'expired', daysLeft }
+  if (daysLeft <= 30) return { level: 'warning', daysLeft }
+  return { level: null, daysLeft }
+}
+
+function formatDate(dateStr: string): string {
+  return new Date(dateStr).toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
 export default async function VehicleHistoryPage({
@@ -38,33 +55,36 @@ export default async function VehicleHistoryPage({
 
   const adminClient = createAdminClient()
 
-  // Fetch vehicle
-  const { data: vehicle } = await adminClient
-    .from('vehicle')
-    .select('id, plate, brand, model, year, color, vehicle_type, customer_id')
-    .eq('id', id)
-    .single()
+  // Find all customers for this user (cross-tenant)
+  const { data: userCustomers } = await adminClient
+    .from('customer')
+    .select('id')
+    .eq('email', user.email)
+    .is('deleted_at', null)
 
-  if (!vehicle) notFound()
+  const userCustomerIds = (userCustomers ?? []).map((c: any) => c.id)
+  if (userCustomerIds.length === 0) notFound()
 
-  // Verify ownership: the vehicle's customer must share the logged-in email
-  if (vehicle.customer_id) {
-    const { data: customer } = await adminClient
-      .from('customer')
-      .select('email')
-      .eq('id', vehicle.customer_id)
-      .single()
+  // Fetch vehicle + verify ownership via vehicle_customer in parallel
+  const [{ data: vehicle }, { data: vcLink }] = await Promise.all([
+    adminClient
+      .from('vehicle')
+      .select('id, plate, brand, model, year, color, vehicle_type, customer_id, soat_expiry_date, tecnomecanica_expiry_date')
+      .eq('id', id)
+      .single(),
+    adminClient
+      .from('vehicle_customer')
+      .select('customer_id')
+      .eq('vehicle_id', id)
+      .in('customer_id', userCustomerIds)
+      .limit(1)
+      .maybeSingle(),
+  ])
 
-    if (customer?.email?.toLowerCase() !== user.email.toLowerCase()) {
-      notFound()
-    }
-  } else {
-    notFound()
-  }
+  if (!vehicle || !vcLink) notFound()
 
   const vRow = vehicle as VehicleRow
 
-  // Fetch work orders
   const { data: workOrders } = await adminClient
     .from('work_order')
     .select('id, number, status, created_at, closed_at, technician:technician_id(first_name, last_name)')
@@ -72,6 +92,9 @@ export default async function VehicleHistoryPage({
     .order('created_at', { ascending: false })
 
   const orders = (workOrders ?? []) as unknown as WorkOrderRow[]
+
+  const soatAlert = getDocAlert(vRow.soat_expiry_date)
+  const tecnoAlert = getDocAlert(vRow.tecnomecanica_expiry_date)
 
   return (
     <div>
@@ -87,7 +110,7 @@ export default async function VehicleHistoryPage({
       </Link>
 
       {/* Vehicle card */}
-      <div className="rounded-2xl border border-gray-200 p-5 mb-8 bg-white">
+      <div className="rounded-2xl border border-gray-200 p-5 mb-5 bg-white">
         <div className="flex items-start gap-4">
           <div
             className="px-3 py-2 rounded-xl border-2 font-mono font-bold text-lg tracking-widest text-gray-900 bg-gray-50"
@@ -105,7 +128,73 @@ export default async function VehicleHistoryPage({
             </p>
           </div>
         </div>
+
+        {/* SOAT / Tecnomecánica rows */}
+        {(vRow.soat_expiry_date || vRow.tecnomecanica_expiry_date) && (
+          <div className="mt-4 pt-4 border-t border-gray-100 space-y-2">
+            {vRow.soat_expiry_date && (
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-gray-500">SOAT</span>
+                <span className={`font-medium ${
+                  soatAlert.level === 'expired' ? 'text-red-600' :
+                  soatAlert.level === 'warning' ? 'text-orange-600' : 'text-gray-700'
+                }`}>
+                  {formatDate(vRow.soat_expiry_date)}
+                </span>
+              </div>
+            )}
+            {vRow.tecnomecanica_expiry_date && (
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-gray-500">Tecnomecánica</span>
+                <span className={`font-medium ${
+                  tecnoAlert.level === 'expired' ? 'text-red-600' :
+                  tecnoAlert.level === 'warning' ? 'text-orange-600' : 'text-gray-700'
+                }`}>
+                  {formatDate(vRow.tecnomecanica_expiry_date)}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* Alert banners for expiring/expired docs */}
+      {soatAlert.level === 'expired' && (
+        <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 mb-3 flex items-center gap-3">
+          <span className="text-lg">⚠️</span>
+          <div>
+            <p className="font-semibold text-red-800 text-sm">SOAT vencido</p>
+            <p className="text-xs text-red-700">Venció hace {Math.abs(soatAlert.daysLeft)} día{Math.abs(soatAlert.daysLeft) !== 1 ? 's' : ''}. Renuévalo lo antes posible.</p>
+          </div>
+        </div>
+      )}
+      {soatAlert.level === 'warning' && (
+        <div className="rounded-2xl bg-orange-50 border border-orange-200 px-4 py-3 mb-3 flex items-center gap-3">
+          <span className="text-lg">⚠️</span>
+          <div>
+            <p className="font-semibold text-orange-800 text-sm">SOAT próximo a vencer</p>
+            <p className="text-xs text-orange-700">Vence en {soatAlert.daysLeft} día{soatAlert.daysLeft !== 1 ? 's' : ''}.</p>
+          </div>
+        </div>
+      )}
+      {tecnoAlert.level === 'expired' && (
+        <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 mb-3 flex items-center gap-3">
+          <span className="text-lg">⚠️</span>
+          <div>
+            <p className="font-semibold text-red-800 text-sm">Tecnomecánica vencida</p>
+            <p className="text-xs text-red-700">Venció hace {Math.abs(tecnoAlert.daysLeft)} día{Math.abs(tecnoAlert.daysLeft) !== 1 ? 's' : ''}.</p>
+          </div>
+        </div>
+      )}
+      {tecnoAlert.level === 'warning' && (
+        <div className="rounded-2xl bg-orange-50 border border-orange-200 px-4 py-3 mb-3 flex items-center gap-3">
+          <span className="text-lg">⚠️</span>
+          <div>
+            <p className="font-semibold text-orange-800 text-sm">Tecnomecánica próxima a vencer</p>
+            <p className="text-xs text-orange-700">Vence en {tecnoAlert.daysLeft} día{tecnoAlert.daysLeft !== 1 ? 's' : ''}.</p>
+          </div>
+        </div>
+      )}
 
       {/* Work orders */}
       <h2 className="font-bold text-gray-900 text-lg mb-4">Historial técnico</h2>

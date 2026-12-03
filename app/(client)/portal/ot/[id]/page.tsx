@@ -64,7 +64,7 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
 
   const adminClient = createAdminClient()
 
-  const [{ data: ot }, { data: findings }, { data: photos }] = await Promise.all([
+  const [{ data: ot }, { data: findings }, { data: photos }, { data: quotations }] = await Promise.all([
     adminClient
       .from('work_order')
       .select(`
@@ -86,6 +86,12 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
       .select('id, section, drive_file_id, drive_thumb_url, original_name')
       .eq('work_order_id', id)
       .in('section', ['recepcion', 'trabajo', 'entrega'])
+      .order('created_at', { ascending: true }),
+    adminClient
+      .from('quotation')
+      .select('id, number, total, quotation_item(id, description, quantity, unit_price, subtotal)')
+      .eq('work_order_id', id)
+      .eq('status', 'approved')
       .order('created_at', { ascending: true }),
   ])
 
@@ -114,6 +120,7 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
 
   const notifiedFindings = findings ?? []
   const visiblePhotos = photos ?? []
+  const approvedQuotations = quotations ?? []
 
   return (
     <div>
@@ -156,7 +163,12 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
           <div>
             <p className="text-xs text-gray-400 font-medium uppercase tracking-wide">Orden de trabajo</p>
             <p className="text-xl font-bold text-gray-900 font-mono mt-0.5">{ot.number}</p>
-            {shopName && <p className="text-xs text-gray-400 mt-1">{shopName}</p>}
+            {shopName && (
+              <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-50 border border-orange-100">
+                <div className="w-1.5 h-1.5 rounded-full bg-orange-400" />
+                <p className="text-xs font-medium text-orange-700">{shopName}</p>
+              </div>
+            )}
           </div>
         </div>
 
@@ -262,6 +274,48 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Approved quotations */}
+      {approvedQuotations.length > 0 && (
+        <div className="rounded-2xl border border-gray-200 bg-white p-5 mb-5">
+          <p className="text-sm font-semibold text-gray-700 mb-3">Servicios autorizados</p>
+          <div className="space-y-5">
+            {approvedQuotations.map((q: any) => {
+              const items: any[] = Array.isArray(q.quotation_item) ? q.quotation_item : []
+              return (
+                <div key={q.id}>
+                  {approvedQuotations.length > 1 && (
+                    <p className="text-xs text-gray-400 font-medium mb-2">{q.number}</p>
+                  )}
+                  <div className="space-y-2">
+                    {items.map((item: any) => (
+                      <div key={item.id} className="flex items-start justify-between gap-3 text-sm">
+                        <div className="flex-1 min-w-0">
+                          <p className="text-gray-800">{item.description}</p>
+                          {item.quantity > 1 && (
+                            <p className="text-xs text-gray-400 mt-0.5">
+                              {item.quantity} × {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(item.unit_price)}
+                            </p>
+                          )}
+                        </div>
+                        <span className="font-medium text-gray-900 shrink-0 tabular-nums">
+                          {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(item.subtotal)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-3 pt-3 border-t border-gray-100 flex justify-between text-sm font-semibold">
+                    <span className="text-gray-700">Total</span>
+                    <span className="text-gray-900 tabular-nums">
+                      {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(q.total)}
+                    </span>
+                  </div>
+                </div>
+              )
+            })}
           </div>
         </div>
       )}

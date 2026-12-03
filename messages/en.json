@@ -6,6 +6,7 @@
     "vehicles": "Vehicles",
     "appointments": "Appointments",
     "inventory": "Inventory",
+    "caja": "Cash Register",
     "bodega": "Dispatch",
     "billing": "Billing",
     "reports": "Reports",
@@ -310,6 +311,8 @@
       "createCustomerFirst": "Or create the customer in Customers first",
       "notes": "Notes",
       "notesPlaceholder": "Modifications, accessories, observations...",
+      "soatExpiry": "SOAT Expiry",
+      "tecnomecanicaExpiry": "Technical Inspection Expiry",
       "submit": "Register vehicle"
     },
     "edit": {
@@ -831,7 +834,9 @@
       "forgotPassword": "Forgot password?",
       "passwordPlaceholder": "••••••••",
       "submit": "Sign in",
-      "contactAdmin": "Having trouble? Contact your account administrator."
+      "contactAdmin": "Having trouble? Contact your account administrator.",
+      "sessionReplaced": "Your session was closed because you signed in from another device.",
+      "sessionRequired": "For security reasons, please sign in again."
     },
     "resetPassword": {
       "sentTitle": "Check your email",

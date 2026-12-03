@@ -6,6 +6,7 @@
     "vehicles": "Vehículos",
     "appointments": "Agenda",
     "inventory": "Inventario",
+    "caja": "Caja",
     "bodega": "Despacho",
     "billing": "Facturación",
     "reports": "Reportes",
@@ -326,6 +327,8 @@
       "createCustomerFirst": "O primero crea el cliente en Clientes",
       "notes": "Notas",
       "notesPlaceholder": "Modificaciones, accesorios, observaciones...",
+      "soatExpiry": "Vencimiento SOAT",
+      "tecnomecanicaExpiry": "Vencimiento Tecnomecánica",
       "submit": "Registrar vehículo"
     },
     "edit": {
@@ -888,7 +891,9 @@
       "forgotPassword": "¿Olvidaste tu contraseña?",
       "passwordPlaceholder": "••••••••",
       "submit": "Entrar",
-      "contactAdmin": "¿Problemas para acceder? Contacta a tu administrador de cuenta."
+      "contactAdmin": "¿Problemas para acceder? Contacta a tu administrador de cuenta.",
+      "sessionReplaced": "Tu sesión fue cerrada porque iniciaste sesión desde otro dispositivo.",
+      "sessionRequired": "Por seguridad, debes iniciar sesión nuevamente."
     },
     "resetPassword": {
       "sentTitle": "Revisa tu correo",

@@ -6,6 +6,7 @@
     "vehicles": "Veículos",
     "appointments": "Agenda",
     "inventory": "Estoque",
+    "caja": "Caixa",
     "bodega": "Despacho",
     "billing": "Faturamento",
     "reports": "Relatórios",
@@ -310,6 +311,8 @@
       "createCustomerFirst": "Ou crie o cliente em Clientes primeiro",
       "notes": "Notas",
       "notesPlaceholder": "Modificações, acessórios, observações...",
+      "soatExpiry": "Vencimento SOAT",
+      "tecnomecanicaExpiry": "Vencimento Vistoria Técnica",
       "submit": "Cadastrar veículo"
     },
     "edit": {
@@ -831,7 +834,9 @@
       "forgotPassword": "Esqueceu a senha?",
       "passwordPlaceholder": "••••••••",
       "submit": "Entrar",
-      "contactAdmin": "Problemas para acessar? Entre em contato com o administrador."
+      "contactAdmin": "Problemas para acessar? Entre em contato com o administrador.",
+      "sessionReplaced": "Sua sessão foi encerrada porque você entrou em outro dispositivo.",
+      "sessionRequired": "Por segurança, faça login novamente."
     },
     "resetPassword": {
       "sentTitle": "Verifique seu e-mail",

@@ -46,14 +46,14 @@ export default async function PortalHomePage() {
   let vehicles: any[] = []
   let activeOTs: any[] = []
   let tenantMap: Record<string, string> = {}
+  let vehicleCustomerMap: Record<string, string[]> = {} // vehicleId → [customerId, ...]
 
   if (customerIds.length > 0) {
-    const [{ data: vData }, { data: otData }, { data: tData }] = await Promise.all([
+    const [{ data: vcLinks }, { data: otData }, { data: tData }] = await Promise.all([
       adminClient
-        .from('vehicle')
-        .select('id, plate, brand, model, year, color, vehicle_type, customer_id')
-        .in('customer_id', customerIds)
-        .order('created_at', { ascending: false }),
+        .from('vehicle_customer')
+        .select('vehicle_id, customer_id')
+        .in('customer_id', customerIds),
       adminClient
         .from('work_order')
         .select('id, number, status, vehicle_id, tenant_id, vehicle:vehicle_id(plate, brand, model)')
@@ -65,7 +65,24 @@ export default async function PortalHomePage() {
         .select('id, name')
         .in('id', tenantIds),
     ])
-    vehicles = vData ?? []
+
+    // Build vehicle→customers map and get unique vehicle IDs
+    const links = vcLinks ?? []
+    for (const link of links) {
+      if (!vehicleCustomerMap[link.vehicle_id]) vehicleCustomerMap[link.vehicle_id] = []
+      vehicleCustomerMap[link.vehicle_id].push(link.customer_id)
+    }
+    const vehicleIds = Object.keys(vehicleCustomerMap)
+
+    if (vehicleIds.length > 0) {
+      const { data: vData } = await adminClient
+        .from('vehicle')
+        .select('id, plate, brand, model, year, color, vehicle_type')
+        .in('id', vehicleIds)
+        .order('created_at', { ascending: false })
+      vehicles = vData ?? []
+    }
+
     activeOTs = otData ?? []
     tenantMap = Object.fromEntries((tData ?? []).map((t: any) => [t.id, t.name]))
   }
@@ -159,8 +176,9 @@ export default async function PortalHomePage() {
       ) : (
         <div className="space-y-3">
           {vehicles.map((v: any) => {
-            const vTenantId = customerTenantMap[v.customer_id]
-            const vShopName = multiTenant ? tenantMap[vTenantId] : null
+            const linkedCustomerIds = vehicleCustomerMap[v.id] ?? []
+            const linkedTenantIds = [...new Set(linkedCustomerIds.map((cid: string) => customerTenantMap[cid]).filter(Boolean))]
+            const vShopNames = multiTenant ? linkedTenantIds.map((tid: string) => tenantMap[tid]).filter(Boolean) : []
             return (
             <Link
               key={v.id}
@@ -176,7 +194,9 @@ export default async function PortalHomePage() {
                 <p className="font-semibold text-gray-900 truncate">{v.brand} {v.model}</p>
                 <p className="text-sm text-gray-500">
                   {v.year ? `${v.year}` : ''}{v.color ? ` · ${v.color}` : ''}
-                  {vShopName && <span className="block text-xs text-gray-400 mt-0.5">{vShopName}</span>}
+                  {vShopNames.length > 0 && (
+                    <span className="block text-xs text-gray-400 mt-0.5">{vShopNames.join(' · ')}</span>
+                  )}
                 </p>
               </div>
               <svg className="flex-shrink-0 w-5 h-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

@@ -44,6 +44,8 @@ export async function updateVehicle(vehicleId: string, formData: FormData) {
   const vin       = (formData.get('vin') as string)?.trim().toUpperCase() || null
   const notes     = (formData.get('notes') as string)?.trim() || null
   const newKm     = formData.get('current_mileage') ? Number(formData.get('current_mileage')) : null
+  const soatExpiryDate          = (formData.get('soat_expiry_date') as string)?.trim() || null
+  const tecnomecanicaExpiryDate = (formData.get('tecnomecanica_expiry_date') as string)?.trim() || null
 
   // Fetch current mileage to enforce the "only update if greater" rule
   const { data: current } = await adminClient
@@ -67,6 +69,8 @@ export async function updateVehicle(vehicleId: string, formData: FormData) {
       fuel_type: fuelType,
       vin,
       notes,
+      soat_expiry_date: soatExpiryDate,
+      tecnomecanica_expiry_date: tecnomecanicaExpiryDate,
       ...(shouldUpdateKm ? { current_mileage: newKm } : {}),
     })
     .eq('id', vehicleId)
@@ -84,6 +88,7 @@ export async function updateVehicle(vehicleId: string, formData: FormData) {
       details: {
         vehicle_id: vehicleId,
         fields: { plate, brand, model, year, color, engine_cc: engineCC, fuel_type: fuelType, vin, notes,
+          soat_expiry_date: soatExpiryDate, tecnomecanica_expiry_date: tecnomecanicaExpiryDate,
           ...(shouldUpdateKm ? { current_mileage: newKm } : {}) },
       },
     })
