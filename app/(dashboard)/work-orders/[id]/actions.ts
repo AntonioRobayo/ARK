@@ -26,6 +26,11 @@ export async function changeStatus(formData: FormData) {
 
   if (!ot) redirect('/work-orders')
 
+  // Double-submit: already in target state, redirect silently
+  if (ot.status === toStatus) {
+    redirect(`/work-orders/${otId}`)
+  }
+
   const allowed = STATUS_TRANSITIONS[ot.status as WorkOrderStatus] ?? []
   if (!allowed.includes(toStatus)) {
     redirect(`/work-orders/${otId}?error=` + encodeURIComponent(`Transición no permitida: ${ot.status} → ${toStatus}`))
