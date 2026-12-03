@@ -59,3 +59,5 @@ export async function consumePart(formData: FormData) {
 
   revalidatePath(`/work-orders/${workOrderId}/parts`)
 }
+
+export { createWorkOrder } from '../../new/actions'

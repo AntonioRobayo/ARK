@@ -473,3 +473,5 @@ export async function notifyCustomerFindings(formData: FormData) {
 
   redirect(`/work-orders/${otId}?notified=1`)
 }
+
+export { createWorkOrder } from '../new/actions'
