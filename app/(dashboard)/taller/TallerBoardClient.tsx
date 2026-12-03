@@ -40,6 +40,14 @@ type Assignment = {
 }
 type Technician = { id: string; first_name: string; last_name: string; role: string }
 
+type PendingStartOT = {
+  id: string
+  number: string
+  priority: string | null
+  vehicle: { plate: string; brand: string; model: string } | null
+  customer: { first_name: string; last_name: string } | null
+}
+
 interface Props {
   areas: Area[]
   activeRoutes: ActiveRoute[]
@@ -48,6 +56,8 @@ interface Props {
   canEdit: boolean
   currentUserId?: string
   currentUserRole?: string
+  otIdsWithPendingParts?: Set<string>
+  pendingStartOTs?: PendingStartOT[]
 }
 
 function formatMinutes(minutes: number): string {
@@ -275,7 +285,7 @@ function TechnicianRow({
 }
 
 function VehicleCard({
-  route, phaseAssignments, techs, canEdit, currentUserId, currentUserRole,
+  route, phaseAssignments, techs, canEdit, currentUserId, currentUserRole, hasPendingParts,
 }: {
   route: ActiveRoute
   phaseAssignments: Assignment[]
@@ -283,6 +293,7 @@ function VehicleCard({
   canEdit: boolean
   currentUserId?: string
   currentUserRole?: string
+  hasPendingParts?: boolean
 }) {
   const [showAssign,    setShowAssign]    = useState(false)
   const [completing,    setCompleting]    = useState(false)
@@ -365,6 +376,13 @@ function VehicleCard({
           </p>
         )}
 
+        {/* Badge de repuestos pendientes */}
+        {hasPendingParts && (
+          <div className="mt-2 inline-flex items-center gap-1 bg-orange-50 border border-orange-200 text-orange-700 text-xs font-medium px-2 py-0.5 rounded-full">
+            <span>📦</span> Repuestos pendientes
+          </div>
+        )}
+
         {/* Técnicos con controles */}
         {phaseAssignments.length > 0 && (
           <div className="mt-3 space-y-2">
@@ -427,6 +445,7 @@ function VehicleCard({
 
 export function TallerBoardClient({
   areas, activeRoutes, assignments, availableTechnicians, canEdit, currentUserId, currentUserRole,
+  otIdsWithPendingParts, pendingStartOTs,
 }: Props) {
   const blockedCount = activeRoutes.filter(r => r.status === 'blocked').length
 
@@ -447,6 +466,60 @@ export function TallerBoardClient({
 
       <div className="overflow-x-auto pb-4">
         <div className="flex gap-4 min-w-max">
+
+          {/* Columna "Por iniciar" — OTs autorizadas sin ruta activa */}
+          {(pendingStartOTs?.length ?? 0) > 0 && (
+            <div className="w-72 shrink-0">
+              <div className="flex items-center gap-2 px-3 py-2 rounded-lg mb-3 bg-amber-50 border-l-4 border-amber-400">
+                <span className="text-amber-500 text-base">🕐</span>
+                <span className="font-semibold text-sm text-gray-800">Por iniciar</span>
+                <span className="ml-auto text-xs font-medium text-gray-400 bg-white/80 px-1.5 py-0.5 rounded-full">
+                  {pendingStartOTs!.length}
+                </span>
+              </div>
+              <div className="space-y-3">
+                {pendingStartOTs!.map(ot => (
+                  <div key={ot.id} className="bg-white border border-amber-200 rounded-xl shadow-sm p-3">
+                    <div className="flex items-center justify-between mb-1">
+                      <Link
+                        href={`/work-orders/${ot.id}`}
+                        className="font-mono font-bold text-sm text-gray-900 hover:text-slate-600 underline-offset-2 hover:underline"
+                      >
+                        {ot.number}
+                      </Link>
+                      {ot.priority && ot.priority !== 'normal' && (
+                        <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${
+                          ot.priority === 'urgent' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'
+                        }`}>
+                          {ot.priority === 'urgent' ? 'Urgente' : 'Alta'}
+                        </span>
+                      )}
+                    </div>
+                    {ot.vehicle && (
+                      <p className="font-mono text-xs font-semibold text-gray-700">
+                        {ot.vehicle.plate}
+                        <span className="font-sans font-normal text-gray-400 ml-1">
+                          {ot.vehicle.brand} {ot.vehicle.model}
+                        </span>
+                      </p>
+                    )}
+                    {ot.customer && (
+                      <p className="text-xs text-gray-400 mt-0.5">
+                        {ot.customer.first_name} {ot.customer.last_name}
+                      </p>
+                    )}
+                    <Link
+                      href={`/work-orders/${ot.id}`}
+                      className="mt-2 inline-block text-xs font-medium text-amber-700 hover:underline"
+                    >
+                      Definir ruta →
+                    </Link>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {areas.map(area => {
             const areaRoutes = activeRoutes.filter(r => r.area_id === area.id)
 
@@ -480,6 +553,7 @@ export function TallerBoardClient({
                         canEdit={canEdit}
                         currentUserId={currentUserId}
                         currentUserRole={currentUserRole}
+                        hasPendingParts={otIdsWithPendingParts?.has(route.work_order?.id ?? '')}
                       />
                     ))
                   )}

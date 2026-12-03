@@ -44,20 +44,23 @@ export async function startWorkSession(assignmentId: string) {
 
   if (openSession) return { error: 'Session already active' }
 
-  // Marcar assignment como in_progress si estaba assigned
-  if (assignment.status === 'assigned') {
-    await adminClient
-      .from('ot_assignment')
-      .update({ status: 'in_progress', started_at: new Date().toISOString() })
-      .eq('id', assignmentId)
-      .eq('tenant_id', profile.tenant_id)
-  }
+  const now = new Date().toISOString()
 
-  await adminClient.from('ot_work_session').insert({
-    tenant_id:        profile.tenant_id,
-    ot_assignment_id: assignmentId,
-    started_at:       new Date().toISOString(),
-  })
+  await Promise.all([
+    // Marcar assignment como in_progress si estaba assigned
+    assignment.status === 'assigned'
+      ? adminClient
+          .from('ot_assignment')
+          .update({ status: 'in_progress', started_at: now })
+          .eq('id', assignmentId)
+          .eq('tenant_id', profile.tenant_id)
+      : Promise.resolve(),
+    adminClient.from('ot_work_session').insert({
+      tenant_id:        profile.tenant_id,
+      ot_assignment_id: assignmentId,
+      started_at:       now,
+    }),
+  ])
 
   revalidatePath('/taller')
 }

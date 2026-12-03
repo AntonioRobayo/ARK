@@ -158,16 +158,14 @@ export async function adjustStock(formData: FormData) {
   const NEGATIVE_TYPES = ['consumption', 'write_off', 'return_to_stock']
   const delta = NEGATIVE_TYPES.includes(movementType) ? -Math.abs(qty) : Math.abs(qty)
 
-  const [locationId, { data: existing }] = await Promise.all([
-    getOrCreateDefaultLocation(tenantId, branchId),
-    admin
-      .from('inventory_stock')
-      .select('quantity_on_hand, quantity_reserved')
-      .eq('item_id', itemId)
-      .eq('tenant_id', tenantId)
-      .limit(1)
-      .single(),
-  ])
+  const locationId = await getOrCreateDefaultLocation(tenantId, branchId)
+  const { data: existing } = await admin
+    .from('inventory_stock')
+    .select('quantity_on_hand, quantity_reserved')
+    .eq('item_id', itemId)
+    .eq('tenant_id', tenantId)
+    .eq('location_id', locationId)
+    .maybeSingle()
 
   const newQty = Math.max(0, (existing?.quantity_on_hand ?? 0) + delta)
 
@@ -189,6 +187,7 @@ export async function adjustStock(formData: FormData) {
           .update({ quantity_on_hand: newQty })
           .eq('item_id', itemId)
           .eq('tenant_id', tenantId)
+          .eq('location_id', locationId)
       : admin.from('inventory_stock').insert({
           tenant_id: tenantId,
           item_id: itemId,

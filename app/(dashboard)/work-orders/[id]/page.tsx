@@ -146,7 +146,7 @@ export default async function WorkOrderDetailPage({
       .order('order', { ascending: true }),
     adminClient
       .from('ot_part_request')
-      .select('id, quantity, item_name_free, status, notes, created_at, inventory_item:item_id(id, name, internal_code, unit_of_measure), requester:requested_by(full_name)')
+      .select('id, quantity, item_name_free, status, notes, created_at, inventory_item:item_id(id, name, internal_code, unit_of_measure), requester:requested_by(first_name, last_name)')
       .eq('work_order_id', id)
       .neq('status', 'rejected')
       .order('created_at', { ascending: false }),
@@ -263,6 +263,34 @@ export default async function WorkOrderDetailPage({
 
       {/* Acciones de estado — bloque contextual */}
       <StatusTransitionButtons otId={ot.id} currentStatus={ot.status as WorkOrderStatus} transitions={transitions} />
+
+      {/* Banner de próximo paso — guía contextual según estado */}
+      {(() => {
+        const nextStepConfig: Partial<Record<WorkOrderStatus, { icon: string; text: string; color: string }>> = {
+          received:              { icon: '🔍', text: 'Registrar hallazgos del vehículo en la sección de Diagnóstico', color: 'bg-blue-50 border-blue-200 text-blue-800' },
+          in_diagnosis:          { icon: '📋', text: 'Preparar cotización de servicios con los hallazgos registrados', color: 'bg-blue-50 border-blue-200 text-blue-800' },
+          quotation_sent:        { icon: '⏳', text: 'Esperando aprobación del cliente — puedes hacer seguimiento por teléfono', color: 'bg-amber-50 border-amber-200 text-amber-700' },
+          awaiting_authorization:{ icon: '⏳', text: 'Esperando autorización del cliente para iniciar los trabajos', color: 'bg-amber-50 border-amber-200 text-amber-700' },
+          authorized:            { icon: '🗺️', text: 'Definir ruta por áreas y asignar técnicos en la sección Ruta del taller', color: 'bg-orange-50 border-orange-200 text-orange-700' },
+          in_execution:          { icon: '🔧', text: 'Vehículo en ejecución — revisar avance en el Tablero del taller', color: 'bg-emerald-50 border-emerald-200 text-emerald-700' },
+          blocked_parts:         { icon: '📦', text: 'Bloqueado por repuestos — revisar y despachar en Bodega para continuar', color: 'bg-red-50 border-red-200 text-red-700' },
+          blocked_technician:    { icon: '👷', text: 'Bloqueado por disponibilidad de técnico — asignar uno disponible para continuar', color: 'bg-red-50 border-red-200 text-red-700' },
+          blocked_customer:      { icon: '📞', text: 'Bloqueado — se requiere decisión o información del cliente para continuar', color: 'bg-red-50 border-red-200 text-red-700' },
+          quality_control:       { icon: '✅', text: 'Revisar calidad del trabajo antes de entregar el vehículo al cliente', color: 'bg-purple-50 border-purple-200 text-purple-700' },
+          ready_for_delivery:    { icon: '🚗', text: 'Listo para facturar y coordinar entrega con el cliente', color: 'bg-emerald-50 border-emerald-200 text-emerald-700' },
+        }
+        const cfg = nextStepConfig[ot.status as WorkOrderStatus]
+        if (!cfg) return null
+        return (
+          <div className={`flex items-start gap-3 px-4 py-3 rounded-xl border text-sm mb-1 ${cfg.color}`}>
+            <span className="text-base shrink-0 mt-0.5">{cfg.icon}</span>
+            <div>
+              <span className="font-semibold">Próximo paso: </span>
+              {cfg.text}
+            </div>
+          </div>
+        )
+      })()}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         {/* Columna izquierda (2/3) */}
@@ -533,12 +561,13 @@ export default async function WorkOrderDetailPage({
 
           {/* Ruta de áreas */}
           <div className="bg-white border border-gray-200 rounded-xl p-4">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Ruta</p>
+            <div className="flex items-center justify-between mb-1">
+              <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Ruta del taller</p>
               {(workshopAreas ?? []).length > 0 && (
                 <a href="/taller" className="text-xs text-slate-500 hover:underline">Ver tablero →</a>
               )}
             </div>
+            <p className="text-xs text-gray-400 mb-3">Secuencia de áreas por las que pasa el vehículo. Asigna técnicos por fase.</p>
             <OTRouteSection
               workOrderId={id}
               route={(otAreaRoute ?? []).map((r: any) => ({
@@ -557,9 +586,10 @@ export default async function WorkOrderDetailPage({
             />
           </div>
 
-          {/* Equipo — asignaciones multi-técnico */}
+          {/* Equipo — asignaciones generales (sin ruta) */}
           <div className="bg-white border border-gray-200 rounded-xl p-4">
-            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">Equipo</p>
+            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-1">Equipo general</p>
+            <p className="text-xs text-gray-400 mb-3">Técnicos asignados a la OT completa, sin vínculo a una fase específica.</p>
             <AssignmentsSection
               workOrderId={id}
               assignments={(otAssignments ?? []).map((a: any) => ({
@@ -584,7 +614,7 @@ export default async function WorkOrderDetailPage({
               notes: pr.notes,
               created_at: pr.created_at,
               inventory_item: Array.isArray(pr.inventory_item) ? pr.inventory_item[0] ?? null : pr.inventory_item,
-              requester_name: (Array.isArray(pr.requester) ? pr.requester[0] : pr.requester as any)?.full_name ?? null,
+              requester_name: (() => { const r = Array.isArray(pr.requester) ? pr.requester[0] : pr.requester as any; return r ? [r.first_name, r.last_name].filter(Boolean).join(' ') || null : null })(),
             }))}
             inventoryItems={(inventoryItemsForRequest ?? []).map((i: any) => ({
               id: i.id, name: i.name, internal_code: i.internal_code, unit_of_measure: i.unit_of_measure,

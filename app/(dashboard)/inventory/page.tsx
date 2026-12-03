@@ -30,29 +30,23 @@ export default async function InventoryPage({
 
   const tenantId = profile!.tenant_id
 
-  const [{ data: tenant }] = await Promise.all([
-    admin.from('tenants').select('currency_code').eq('id', tenantId).single(),
-  ])
-  const currency = tenant?.currency_code ?? 'COP'
-
-  // Build items query
-  let query = admin
+  // Build items query before Promise.all so it can run in parallel
+  let itemsQuery = admin
     .from('inventory_item')
     .select('id, name, type, internal_code, sale_price, cost_price, min_stock, is_active, unit_of_measure')
     .eq('tenant_id', tenantId)
     .is('deleted_at', null)
     .order('name', { ascending: true })
 
-  if (q) query = query.ilike('name', `%${q}%`)
-  if (type) query = query.eq('type', type)
+  if (q) itemsQuery = itemsQuery.ilike('name', `%${q}%`)
+  if (type) itemsQuery = itemsQuery.eq('type', type)
 
-  const { data: items } = await query
-
-  // Get stock totals
-  const { data: stockRows } = await admin
-    .from('inventory_stock')
-    .select('item_id, quantity_on_hand, quantity_reserved')
-    .eq('tenant_id', tenantId)
+  const [{ data: tenant }, { data: items }, { data: stockRows }] = await Promise.all([
+    admin.from('tenants').select('currency_code').eq('id', tenantId).single(),
+    itemsQuery,
+    admin.from('inventory_stock').select('item_id, quantity_on_hand, quantity_reserved').eq('tenant_id', tenantId),
+  ])
+  const currency = tenant?.currency_code ?? 'COP'
 
   const stockMap: Record<string, { on_hand: number; reserved: number }> = {}
   for (const row of stockRows ?? []) {
@@ -75,7 +69,7 @@ export default async function InventoryPage({
             href="/inventory/import"
             className="border border-gray-200 hover:bg-gray-50 text-gray-600 text-sm font-medium px-4 py-2 rounded-lg transition-colors"
           >
-            Importar CSV
+            Importar Excel
           </Link>
           <Link
             href="/inventory/new"

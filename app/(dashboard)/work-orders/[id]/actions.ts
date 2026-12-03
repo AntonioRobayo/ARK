@@ -121,6 +121,52 @@ export async function changeStatus(formData: FormData) {
     })()
   }
 
+  // Auto-release active inventory reservations on OT cancel
+  if (toStatus === 'cancelled') {
+    void (async () => {
+      try {
+        const { data: activeReservations } = await adminClient
+          .from('inventory_reservation')
+          .select('id, item_id, quantity_reserved, location_id, tenant_id, inventory_item:item_id(name)')
+          .eq('work_order_id', otId)
+          .eq('status', 'active')
+
+        if (!activeReservations?.length) return
+
+        for (const r of activeReservations) {
+          const itemName = (Array.isArray(r.inventory_item) ? r.inventory_item[0] : r.inventory_item as any)?.name ?? 'ítem'
+          const qty = Number(r.quantity_reserved)
+          const { data: stockRow } = await adminClient
+            .from('inventory_stock')
+            .select('id, quantity_reserved')
+            .eq('item_id', r.item_id)
+            .eq('tenant_id', r.tenant_id)
+            .eq('location_id', r.location_id)
+            .maybeSingle()
+
+          await Promise.all([
+            adminClient.from('inventory_reservation')
+              .update({ status: 'released' })
+              .eq('id', r.id),
+            stockRow
+              ? adminClient.from('inventory_stock')
+                  .update({ quantity_reserved: Math.max(0, Number(stockRow.quantity_reserved) - qty) })
+                  .eq('id', stockRow.id)
+              : Promise.resolve(),
+            adminClient.from('work_order_event_log').insert({
+              tenant_id:     r.tenant_id,
+              work_order_id: otId,
+              event_type:    'reservation_released',
+              description:   `Reserva liberada (OT cancelada): ${itemName} × ${qty}`,
+              performed_by:  user.id,
+              metadata:      { reservation_id: r.id, item_id: r.item_id, quantity_released: qty, reason: 'ot_cancelled' },
+            }),
+          ])
+        }
+      } catch { /* reservation release failure should not block status change */ }
+    })()
+  }
+
   // Email de cancelación al cliente
   if (toStatus === 'cancelled') {
     void (async () => {

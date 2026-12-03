@@ -20,6 +20,7 @@ export default async function SettingsPage() {
     { href: '/settings/branches',                  title: t('cards.branches'),       description: t('cards.branchesDesc'),       icon: '🏢' },
     { href: '/settings/logs',                      title: t('cards.logs'),           description: t('cards.logsDesc'),           icon: '📋' },
     { href: '/settings/branding',                  title: t('cards.branding'),       description: t('cards.brandingDesc'),       icon: '🎨' },
+    { href: '/settings/areas',                     title: 'Áreas del Taller',        description: 'Configura las áreas o especialidades del taller.',  icon: '🏭' },
   ]
 
   return (

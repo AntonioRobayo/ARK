@@ -27,6 +27,7 @@ export default async function TallerPage() {
     { data: areas },
     { data: activeRoutes },
     { data: techs },
+    { data: pendingPartReqs },
   ] = await Promise.all([
     adminClient
       .from('workshop_area')
@@ -52,7 +53,33 @@ export default async function TallerPage() {
       .eq('tenant_id', tenantId)
       .in('role', ['mechanic', 'shop_manager', 'owner', 'admin'])
       .order('first_name'),
+    adminClient
+      .from('ot_part_request')
+      .select('work_order_id')
+      .eq('tenant_id', tenantId)
+      .eq('status', 'pending'),
   ])
+
+  // OTs autorizadas sin ruta activa => columna "Por iniciar"
+  const activeWorkOrderIds = new Set(
+    (activeRoutes ?? [])
+      .map((r: any) => {
+        const wo = Array.isArray(r.work_order) ? r.work_order[0] : r.work_order
+        return wo?.id as string | undefined
+      })
+      .filter(Boolean)
+  )
+
+  const { data: pendingStartOTs } = await adminClient
+    .from('work_order')
+    .select(`
+      id, number, priority,
+      vehicle:vehicle_id(plate, brand, model),
+      customer:customer_id(first_name, last_name)
+    `)
+    .eq('tenant_id', tenantId)
+    .eq('status', 'authorized')
+    .order('created_at', { ascending: true })
 
   const activeRouteIds = (activeRoutes ?? []).map(r => r.id)
 
@@ -67,23 +94,22 @@ export default async function TallerPage() {
   const assignmentIds = (rawAssignments ?? []).map((a: any) => a.id)
 
   // Sesiones activas (ended_at IS NULL) y totales acumulados
-  const { data: openSessions } = assignmentIds.length > 0
-    ? await adminClient
-        .from('ot_work_session')
-        .select('id, ot_assignment_id, started_at, ended_at, duration_minutes')
-        .in('ot_assignment_id', assignmentIds)
-        .eq('tenant_id', tenantId)
-        .is('ended_at', null)
-    : { data: [] }
-
-  const { data: closedSessions } = assignmentIds.length > 0
-    ? await adminClient
-        .from('ot_work_session')
-        .select('ot_assignment_id, duration_minutes')
-        .in('ot_assignment_id', assignmentIds)
-        .eq('tenant_id', tenantId)
-        .not('ended_at', 'is', null)
-    : { data: [] }
+  const [{ data: openSessions }, { data: closedSessions }] = assignmentIds.length > 0
+    ? await Promise.all([
+        adminClient
+          .from('ot_work_session')
+          .select('id, ot_assignment_id, started_at, ended_at, duration_minutes')
+          .in('ot_assignment_id', assignmentIds)
+          .eq('tenant_id', tenantId)
+          .is('ended_at', null),
+        adminClient
+          .from('ot_work_session')
+          .select('ot_assignment_id, duration_minutes')
+          .in('ot_assignment_id', assignmentIds)
+          .eq('tenant_id', tenantId)
+          .not('ended_at', 'is', null),
+      ])
+    : [{ data: [] }, { data: [] }]
 
   // Calcular total_minutes acumulado por assignment (sólo sesiones cerradas)
   const totalByAssignment: Record<string, number> = {}
@@ -107,6 +133,8 @@ export default async function TallerPage() {
   }))
 
   const canEdit = ['owner', 'admin', 'shop_manager', 'technical_lead'].includes(profile.role ?? '')
+
+  const otIdsWithPendingParts = new Set((pendingPartReqs ?? []).map((r: any) => r.work_order_id as string))
 
   return (
     <div className="max-w-full">
@@ -142,6 +170,14 @@ export default async function TallerPage() {
           canEdit={canEdit}
           currentUserId={user.id}
           currentUserRole={profile.role ?? ''}
+          otIdsWithPendingParts={otIdsWithPendingParts}
+          pendingStartOTs={(pendingStartOTs ?? [])
+            .filter((ot: any) => !activeWorkOrderIds.has(ot.id))
+            .map((ot: any) => ({
+              ...ot,
+              vehicle: Array.isArray(ot.vehicle) ? ot.vehicle[0] ?? null : ot.vehicle,
+              customer: Array.isArray(ot.customer) ? ot.customer[0] ?? null : ot.customer,
+            }))}
         />
       )}
     </div>

@@ -199,16 +199,16 @@ export async function blockPhase(routeId: string, workOrderId: string, reason?: 
       .eq('tenant_id', profile.tenant_id)
       .is('ended_at', null)
 
-    for (const session of openSessions ?? []) {
+    await Promise.all((openSessions ?? []).map((session) => {
       const durationMinutes = Math.max(1, Math.floor(
         (now.getTime() - new Date(session.started_at).getTime()) / 60000
       ))
-      await adminClient.from('ot_work_session').update({
+      return adminClient.from('ot_work_session').update({
         ended_at:         now.toISOString(),
         duration_minutes: durationMinutes,
         auto_closed:      true,
       }).eq('id', session.id).eq('tenant_id', profile.tenant_id)
-    }
+    }))
   }
 
   await adminClient.from('work_order_event_log').insert({

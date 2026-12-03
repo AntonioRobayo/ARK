@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation'
 import { getTranslations } from 'next-intl/server'
 import { ImpersonatePanel } from './impersonate-panel'
 import { LocalDate, LocalDateOnly } from '@/components/local-date'
-import { resetUserPassword, inviteAdmin, revokeInvite, resendInvite, removeMember } from './actions'
+import { resetUserPassword, inviteAdmin, revokeInvite, resendInvite, removeMember, saveDafactApiKey, clearDafactApiKey } from './actions'
 
 export default async function TenantDetailPage({
   params,
@@ -22,7 +22,7 @@ export default async function TenantDetailPage({
 
   const { data: tenant } = await supabase
     .from('tenants')
-    .select('id, name, slug, is_active, plan_expires_at, license_plan(name)')
+    .select('id, name, slug, is_active, plan_expires_at, settings, license_plan(name)')
     .eq('id', id)
     .single()
 
@@ -75,10 +75,14 @@ export default async function TenantDetailPage({
   const lp = tenant.license_plan as unknown as { name: string } | { name: string }[] | null
   const planName = (Array.isArray(lp) ? lp[0]?.name : lp?.name) ?? '—'
 
+  const tenantSettings = (tenant.settings ?? {}) as Record<string, string>
+  const dafactKey = tenantSettings.dafact_api_key as string | undefined
+
   const TABS = [
-    { key: 'users',       label: t('tabUsers') },
-    { key: 'activity',    label: t('tabActivity') },
-    { key: 'impersonate', label: t('tabImpersonate') },
+    { key: 'users',         label: t('tabUsers') },
+    { key: 'activity',      label: t('tabActivity') },
+    { key: 'integrations',  label: 'Integraciones' },
+    { key: 'impersonate',   label: t('tabImpersonate') },
   ]
 
   return (
@@ -311,6 +315,78 @@ export default async function TenantDetailPage({
               </div>
             )
           }
+        </div>
+      )}
+
+      {/* ── INTEGRATIONS TAB ── */}
+      {tab === 'integrations' && (
+        <div className="max-w-xl space-y-4">
+          <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+            <div className="p-5 border-b border-gray-100">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-emerald-50 flex items-center justify-center">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="1.8">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                    <polyline points="14 2 14 8 20 8"/>
+                    <line x1="16" y1="13" x2="8" y2="13"/>
+                    <line x1="16" y1="17" x2="8" y2="17"/>
+                  </svg>
+                </div>
+                <div>
+                  <p className="font-semibold text-gray-900 text-sm">DAFact — Facturación Electrónica DIAN</p>
+                  <p className="text-xs text-gray-400">API Key para emitir facturas electrónicas automáticamente</p>
+                </div>
+                <div className="ml-auto">
+                  {dafactKey ? (
+                    <span className="px-2.5 py-1 bg-emerald-50 text-emerald-600 text-xs font-semibold rounded-full border border-emerald-200">
+                      Configurado
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-1 bg-gray-50 text-gray-400 text-xs font-semibold rounded-full border border-gray-200">
+                      Sin configurar
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="p-5">
+              {dafactKey ? (
+                <div className="space-y-3">
+                  <div className="bg-gray-50 rounded-lg px-3 py-2.5 flex items-center gap-2">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#6b7280" strokeWidth="2">
+                      <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                    </svg>
+                    <span className="text-sm font-mono text-gray-500">
+                      {dafactKey.slice(0, 14)}{'•'.repeat(Math.min(10, Math.max(0, dafactKey.length - 18)))}{dafactKey.length > 18 ? dafactKey.slice(-4) : ''}
+                    </span>
+                  </div>
+                  <form action={clearDafactApiKey}>
+                    <input type="hidden" name="tenant_id" value={id} />
+                    <button type="submit" className="text-xs text-red-500 hover:underline">
+                      Eliminar clave
+                    </button>
+                  </form>
+                </div>
+              ) : (
+                <form action={saveDafactApiKey} className="flex gap-2">
+                  <input type="hidden" name="tenant_id" value={id} />
+                  <input
+                    type="text"
+                    name="dafact_api_key"
+                    required
+                    placeholder="sk_live_co_dian_..."
+                    className="flex-1 text-sm border border-gray-200 rounded-lg px-3 py-2 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    Guardar
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

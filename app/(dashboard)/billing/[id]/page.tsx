@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
 import { recordPayment, voidInvoice } from './actions'
+import { DafactEmitPanel } from './DafactEmitPanel'
 import { MoneyInput } from '@/components/ui/MoneyInput'
 import { getTranslations } from 'next-intl/server'
 import { LocalDateOnly } from '@/components/local-date'
@@ -30,7 +31,7 @@ export default async function InvoiceDetailPage({
   const { data: myProfile } = await adminClient.from('user_profile').select('tenant_id').eq('id', user.id).single()
   if (!myProfile?.tenant_id) redirect('/superadmin')
 
-  const [{ data: invoice }, { data: payments }, { data: paymentMethods }, { data: cashRegisters }] = await Promise.all([
+  const [{ data: invoice }, { data: payments }, { data: paymentMethods }, { data: cashRegisters }, { data: tenant }] = await Promise.all([
     adminClient.from('invoice')
       .select(`
         *,
@@ -44,6 +45,7 @@ export default async function InvoiceDetailPage({
       .order('payment_date', { ascending: false }),
     adminClient.from('payment_method').select('id, name').eq('tenant_id', myProfile.tenant_id).eq('is_active', true).order('name'),
     adminClient.from('cash_register').select('id, name').eq('tenant_id', myProfile.tenant_id).eq('is_active', true).order('name'),
+    adminClient.from('tenants').select('settings').eq('id', myProfile.tenant_id).single(),
   ])
 
   if (!invoice) notFound()
@@ -62,6 +64,10 @@ export default async function InvoiceDetailPage({
   const saldo = (invoice.total ?? 0) - (invoice.paid_amount ?? 0)
   const canPay = ['issued', 'partially_paid'].includes(invoice.status) && saldo > 0
   const wo = invoice.work_order as any
+  const tenantSettings = (tenant?.settings ?? {}) as Record<string, string>
+  const hasDafact = !!tenantSettings.dafact_api_key
+  const dafactEmitted = !!(invoice as any).dafact_cufe
+  const invoiceLines = (invoice.invoice_line ?? []) as any[]
 
   return (
     <div className="max-w-4xl">
@@ -242,6 +248,57 @@ export default async function InvoiceDetailPage({
               <p className="text-sm text-gray-600">{invoice.notes}</p>
             </div>
           )}
+
+          {/* DAFact — panel de emisión o resultado */}
+          {dafactEmitted ? (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4">
+              <div className="flex items-center gap-2 mb-2">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#059669" strokeWidth="2">
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+                  <polyline points="22 4 12 14.01 9 11.01"/>
+                </svg>
+                <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wide">Factura electrónica DIAN</p>
+              </div>
+              {(invoice as any).dafact_consecutive && (
+                <p className="text-xs text-emerald-700 font-medium mb-1">{(invoice as any).dafact_consecutive}</p>
+              )}
+              <p className="text-xs text-emerald-600 font-mono break-all leading-relaxed">
+                {(invoice as any).dafact_cufe}
+              </p>
+              <div className="flex gap-3 mt-2.5">
+                {(invoice as any).dafact_pdf_url && (
+                  <a href={(invoice as any).dafact_pdf_url} target="_blank" rel="noopener noreferrer"
+                    className="text-xs text-emerald-700 font-medium hover:underline flex items-center gap-1">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                      <polyline points="14 2 14 8 20 8"/>
+                    </svg>
+                    Ver PDF
+                  </a>
+                )}
+                {(invoice as any).dafact_xml_url && (
+                  <a href={(invoice as any).dafact_xml_url} target="_blank" rel="noopener noreferrer"
+                    className="text-xs text-emerald-700 font-medium hover:underline flex items-center gap-1">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>
+                    </svg>
+                    XML
+                  </a>
+                )}
+              </div>
+            </div>
+          ) : hasDafact && invoice.status !== 'void' ? (
+            <DafactEmitPanel
+              invoiceId={invoice.id}
+              lines={invoiceLines.map(l => ({
+                id: l.id,
+                description: l.description,
+                quantity: l.quantity,
+                unit_price: l.unit_price,
+                subtotal: l.subtotal,
+              }))}
+            />
+          ) : null}
         </div>
       </div>
     </div>

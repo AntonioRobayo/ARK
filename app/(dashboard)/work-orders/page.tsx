@@ -38,19 +38,8 @@ export default async function WorkOrdersPage({
   const STATUS_GROUPS = STATUS_GROUP_DEFS.map(g => ({ ...g, label: t(g.tKey as Parameters<typeof t>[0]) }))
   const activeGroup = STATUS_GROUPS.find(g => g.key === group) ?? STATUS_GROUPS[0]
 
-  // Conteos por grupo para las tabs
-  const { data: allOrders } = await adminClient
-    .from('work_order')
-    .select('status')
-    .eq('tenant_id', profile.tenant_id)
-
-  const groupCounts = STATUS_GROUPS.reduce<Record<string, number>>((acc, g) => {
-    acc[g.key] = (allOrders ?? []).filter(o => g.statuses.includes(o.status)).length
-    return acc
-  }, {})
-
-  // Órdenes del grupo activo
-  let query = adminClient
+  // Build filtered query before Promise.all so both run in parallel
+  let ordersQuery = adminClient
     .from('work_order')
     .select(`
       id, number, status, priority, created_at, estimated_delivery_at,
@@ -63,10 +52,19 @@ export default async function WorkOrdersPage({
     .order(sort === 'delivery' ? 'estimated_delivery_at' : 'created_at', { ascending: sort === 'delivery', nullsFirst: false })
 
   if (q) {
-    query = query.or(`number.ilike.%${q}%`)
+    ordersQuery = ordersQuery.or(`number.ilike.%${q}%`)
   }
 
-  const { data: orders } = await query
+  // Fetch tab counts + current group in parallel
+  const [{ data: allOrders }, { data: orders }] = await Promise.all([
+    adminClient.from('work_order').select('status').eq('tenant_id', profile.tenant_id),
+    ordersQuery,
+  ])
+
+  const groupCounts = STATUS_GROUPS.reduce<Record<string, number>>((acc, g) => {
+    acc[g.key] = (allOrders ?? []).filter(o => g.statuses.includes(o.status)).length
+    return acc
+  }, {})
 
   return (
     <div>

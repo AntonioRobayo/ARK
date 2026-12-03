@@ -23,5 +23,11 @@ export async function completeOnboarding(formData: FormData) {
     redirect(`/onboarding?tenant_id=${tenantId}&error=${encodeURIComponent(error.message)}`)
   }
 
+  // Record terms acceptance (Ley 1581 — autorización previa y expresa verificable)
+  await supabase.from('user_profile').update({
+    terms_accepted_at: new Date().toISOString(),
+    terms_version: '1.0-2026-11',
+  }).eq('id', user.id)
+
   redirect('/dashboard')
 }

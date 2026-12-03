@@ -272,6 +272,42 @@ export async function removeMember(formData: FormData) {
   redirect(`/superadmin/tenants/${tenantId}?tab=users&success=${encodeURIComponent('Usuario removido del taller')}`)
 }
 
+export async function saveDafactApiKey(formData: FormData) {
+  const adminClient = createAdminClient()
+  const tenantId = formData.get('tenant_id') as string
+  const apiKey = (formData.get('dafact_api_key') as string)?.trim()
+  if (!tenantId || !apiKey) return
+
+  const { data: tenant } = await adminClient.from('tenants').select('settings').eq('id', tenantId).single()
+  const currentSettings = (tenant?.settings ?? {}) as Record<string, unknown>
+
+  await adminClient
+    .from('tenants')
+    .update({ settings: { ...currentSettings, dafact_api_key: apiKey } })
+    .eq('id', tenantId)
+
+  await logEvent(tenantId, 'dafact_key_saved', {})
+  redirect(`/superadmin/tenants/${tenantId}?tab=integrations&success=${encodeURIComponent('API Key de DAFact guardada')}`)
+}
+
+export async function clearDafactApiKey(formData: FormData) {
+  const adminClient = createAdminClient()
+  const tenantId = formData.get('tenant_id') as string
+  if (!tenantId) return
+
+  const { data: tenant } = await adminClient.from('tenants').select('settings').eq('id', tenantId).single()
+  const currentSettings = { ...((tenant?.settings ?? {}) as Record<string, unknown>) }
+  delete currentSettings.dafact_api_key
+
+  await adminClient
+    .from('tenants')
+    .update({ settings: currentSettings })
+    .eq('id', tenantId)
+
+  await logEvent(tenantId, 'dafact_key_removed', {})
+  redirect(`/superadmin/tenants/${tenantId}?tab=integrations&success=${encodeURIComponent('API Key de DAFact eliminada')}`)
+}
+
 export async function toggleTenantStatus(formData: FormData) {
   const adminClient = createAdminClient()
   const id        = formData.get('id') as string

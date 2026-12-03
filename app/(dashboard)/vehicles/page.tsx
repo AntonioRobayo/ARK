@@ -21,8 +21,8 @@ export default async function VehiclesPage({
 
   let vehicleQuery = adminClient
     .from('vehicle')
-    .select(`id, plate, brand, model, year, color, vehicle_type, current_mileage, customer:customer_id(id, first_name, last_name, phone)`)
-    .eq('tenant_id', tenantId)
+    .select(`id, plate, brand, model, year, color, vehicle_type, current_mileage, customer:customer_id!inner(id, first_name, last_name, phone)`)
+    .eq('customer.tenant_id', tenantId)
     .order('created_at', { ascending: false })
 
   if (q && q.length >= 2) {
