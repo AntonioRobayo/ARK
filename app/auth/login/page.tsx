@@ -5,15 +5,27 @@ import { getTranslations } from 'next-intl/server'
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>
+  searchParams: Promise<{ error?: string; reason?: string }>
 }) {
-  const { error } = await searchParams
+  const { error, reason } = await searchParams
   const t = await getTranslations('auth')
 
   return (
     <div className="bg-white rounded-2xl shadow-xl p-8">
       <h2 className="text-xl font-semibold text-gray-900 mb-1">{t('login.title')}</h2>
       <p className="text-gray-500 text-sm mb-6">{t('login.subtitle')}</p>
+
+      {reason === 'session_replaced' && (
+        <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+          {t('login.sessionReplaced')}
+        </div>
+      )}
+
+      {reason === 'session_required' && (
+        <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+          {t('login.sessionRequired')}
+        </div>
+      )}
 
       {error && (
         <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
