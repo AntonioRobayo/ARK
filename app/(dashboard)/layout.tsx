@@ -6,6 +6,7 @@ import { Sidebar } from './sidebar'
 import { LocaleSync } from '@/components/locale-sync'
 import { LicenseBlockedScreen } from '@/components/license-blocked'
 import { AdBanner } from '@/components/ad-banner'
+import { CookieBanner } from '@/components/CookieBanner'
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient()
@@ -54,6 +55,20 @@ export default async function DashboardLayout({ children }: { children: React.Re
     }
   }
 
+  // Active assignment count for mechanics/technical_leads (badge in nav)
+  let activeAssignmentCount = 0
+  const ASSIGNMENT_BADGE_ROLES = ['mechanic', 'technical_lead', 'shop_manager']
+  if (!profile?.is_platform_admin && profile?.tenant_id && ASSIGNMENT_BADGE_ROLES.includes(profile.role ?? '')) {
+    const adminClient2 = createAdminClient()
+    const { count } = await adminClient2
+      .from('ot_assignment')
+      .select('id', { count: 'exact', head: true })
+      .eq('tenant_id', profile.tenant_id)
+      .eq('technician_id', user.id)
+      .in('status', ['assigned', 'in_progress'])
+    activeAssignmentCount = count ?? 0
+  }
+
   // Active announcements for tenant users (not superadmins)
   let announcements: { id: string; title: string; body: string; type: string }[] = []
   if (!profile?.is_platform_admin) {
@@ -85,6 +100,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         role={profile?.role ?? null}
         locale={cookieLocale}
         tenantName={tenantName}
+        assignmentCount={activeAssignmentCount}
         sidebarAd={!profile?.is_platform_admin ? <AdBanner placementSlug="sidebar_square" /> : null}
       />
 
@@ -108,7 +124,19 @@ export default async function DashboardLayout({ children }: { children: React.Re
         <div className="p-4 md:p-8">
           {licenseBlock ? <LicenseBlockedScreen type={licenseBlock} /> : children}
         </div>
+
+        {/* Legal footer */}
+        <footer className="px-4 md:px-8 py-4 border-t border-gray-200 flex flex-wrap gap-x-4 gap-y-1">
+          <a href="/legal/privacidad" target="_blank" rel="noopener noreferrer"
+            className="text-xs text-gray-400 hover:text-gray-600 transition-colors">Privacidad</a>
+          <a href="/legal/terminos" target="_blank" rel="noopener noreferrer"
+            className="text-xs text-gray-400 hover:text-gray-600 transition-colors">Términos</a>
+          <a href="/legal/cookies" target="_blank" rel="noopener noreferrer"
+            className="text-xs text-gray-400 hover:text-gray-600 transition-colors">Cookies</a>
+        </footer>
       </main>
+
+      <CookieBanner />
     </div>
   )
 }

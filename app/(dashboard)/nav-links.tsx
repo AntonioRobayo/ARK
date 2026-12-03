@@ -57,7 +57,7 @@ const NAV = [
 
 const SUPERADMIN_ICON = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
 
-export function NavLinks({ isSuperadmin, role, onNavClick }: { isSuperadmin?: boolean; role?: string | null; onNavClick?: () => void }) {
+export function NavLinks({ isSuperadmin, role, assignmentCount, onNavClick }: { isSuperadmin?: boolean; role?: string | null; assignmentCount?: number; onNavClick?: () => void }) {
   const pathname = usePathname()
   const t = useTranslations('nav')
 
@@ -84,7 +84,18 @@ export function NavLinks({ isSuperadmin, role, onNavClick }: { isSuperadmin?: bo
               style={isActive ? { backgroundColor: '#FF7316', color: '#fff' } : { color: 'rgba(255,255,255,0.55)' }}
             >
               <span className="shrink-0">{item.icon}</span>
-              <span className="font-medium min-w-0 truncate">{t(item.tKey)}</span>
+              <span className="font-medium min-w-0 truncate flex-1">{t(item.tKey)}</span>
+              {item.href === '/taller' && assignmentCount != null && assignmentCount > 0 && (
+                <span
+                  className="shrink-0 min-w-[18px] h-[18px] flex items-center justify-center rounded-full text-[11px] font-bold px-1"
+                  style={isActive
+                    ? { backgroundColor: 'rgba(255,255,255,0.3)', color: '#fff' }
+                    : { backgroundColor: '#FF7316', color: '#fff' }
+                  }
+                >
+                  {assignmentCount > 9 ? '9+' : assignmentCount}
+                </span>
+              )}
             </Link>
           )
         })}

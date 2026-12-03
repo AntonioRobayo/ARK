@@ -21,15 +21,15 @@ export default async function VehiclesPage({
 
   let vehicleQuery = adminClient
     .from('vehicle')
-    .select(`id, plate, brand, model, year, color, vehicle_type, current_mileage, customer:customer_id(id, first_name, last_name, phone, tenant_id)`)
+    .select(`id, plate, brand, model, year, color, vehicle_type, current_mileage, customer:customer_id(id, first_name, last_name, phone)`)
+    .eq('tenant_id', tenantId)
     .order('created_at', { ascending: false })
 
   if (q && q.length >= 2) {
     vehicleQuery = vehicleQuery.or(`plate.ilike.%${q}%,brand.ilike.%${q}%,model.ilike.%${q}%`)
   }
 
-  const { data: allVehicles } = await vehicleQuery.limit(200)
-  const vehicles = (allVehicles ?? []).filter((v: any) => v.customer?.tenant_id === tenantId)
+  const { data: vehicles } = await vehicleQuery.limit(200)
   const t = await getTranslations('vehicles')
 
   return (

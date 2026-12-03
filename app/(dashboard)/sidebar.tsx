@@ -50,6 +50,7 @@ interface SidebarProps {
   role?: string | null
   locale?: string
   tenantName?: string | null
+  assignmentCount?: number
   sidebarAd?: React.ReactNode
 }
 
@@ -115,13 +116,13 @@ function LogoutButton() {
   )
 }
 
-export function Sidebar({ firstName, lastName, email, isSuperadmin, role, locale, tenantName, sidebarAd }: SidebarProps) {
+export function Sidebar({ firstName, lastName, email, isSuperadmin, role, locale, tenantName, assignmentCount, sidebarAd }: SidebarProps) {
   const [open, setOpen] = useState(false)
   const t = useTranslations('sidebar')
 
   const navContent = (
     <>
-      <NavLinks isSuperadmin={isSuperadmin} role={role} onNavClick={() => setOpen(false)} />
+      <NavLinks isSuperadmin={isSuperadmin} role={role} assignmentCount={assignmentCount} onNavClick={() => setOpen(false)} />
       {sidebarAd && <div className="px-3 pb-2">{sidebarAd}</div>}
       <UserInfo firstName={firstName} lastName={lastName} email={email} isSuperadmin={isSuperadmin} locale={locale} tenantName={tenantName} />
       <LogoutButton />
