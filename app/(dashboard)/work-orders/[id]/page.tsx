@@ -67,7 +67,7 @@ const CONDITION_OPTIONS = [
   { value: 'damaged', label: 'Dañado' },
 ]
 
-export function ReceptionForm({ customerId, vehicleId, appointmentId, currentMileage, techs, checklist, fuelLevelOptions, branches }: Props) {
+export default function ReceptionForm({ customerId, vehicleId, appointmentId, currentMileage, techs, checklist, fuelLevelOptions, branches }: Props) {
   const t = useTranslations('workOrders')
 
   const [isPending, startTransition] = useTransition()

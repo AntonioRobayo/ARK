@@ -80,7 +80,7 @@ export async function proxy(request: NextRequest) {
 
   if (profile.active_session_token !== cookieToken) {
     // Token mismatch → another device logged in; revoke server-side and clear cookies
-    await admin.auth.admin.signOut(user.id, { scope: 'global' })
+    await admin.auth.admin.signOut(user.id, 'global')
     const loginUrl = request.nextUrl.clone()
     loginUrl.pathname = '/auth/login'
     loginUrl.search = '?reason=session_replaced'
