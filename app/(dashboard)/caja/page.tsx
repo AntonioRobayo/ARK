@@ -4,11 +4,16 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { LocalDate } from '@/components/local-date'
 import { OpenSessionButton, AddMovementButton, CloseSessionButton } from './CajaActions'
+import type { PaymentMethod, CashBreakdown } from './CajaActions'
 
 const CAJA_ROLES = ['owner', 'admin', 'shop_manager', 'receptionist']
 
 function formatCOP(cents: number) {
   return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(cents / 100)
+}
+
+function isCashType(type: string | null | undefined): boolean {
+  return !type || type === 'cash'
 }
 
 export default async function CajaPage() {
@@ -28,11 +33,11 @@ export default async function CajaPage() {
   const canOperate = CAJA_ROLES.includes(profile.role ?? '')
   const tenantId = profile.tenant_id
 
-  // Load registers, open sessions, and recent closed sessions in parallel
   const [
     { data: registers },
     { data: openSessions },
     { data: closedSessions },
+    { data: paymentMethods },
   ] = await Promise.all([
     adminClient
       .from('cash_register')
@@ -47,7 +52,7 @@ export default async function CajaPage() {
       .select(`
         id, register_id, opening_amount, opened_at, opening_notes,
         opened_by_profile:opened_by(first_name, last_name),
-        cash_movement(movement_type, amount)
+        cash_movement(movement_type, amount, payment_method:payment_method_id(type, name))
       `)
       .eq('tenant_id', tenantId)
       .eq('status', 'open'),
@@ -65,18 +70,66 @@ export default async function CajaPage() {
       .eq('status', 'closed')
       .order('closed_at', { ascending: false })
       .limit(20),
+
+    adminClient
+      .from('payment_method')
+      .select('id, name, type, is_active')
+      .eq('tenant_id', tenantId)
+      .eq('is_active', true)
+      .order('name'),
   ])
 
-  // Index open sessions by register_id for fast lookup
   const openByRegister = new Map<string, NonNullable<typeof openSessions>[number]>()
   for (const s of openSessions ?? []) {
     openByRegister.set(s.register_id, s)
   }
 
-  // If user has a branch_id, show only registers for that branch (or unassigned)
   const visibleRegisters = (registers ?? []).filter(r =>
     !profile.branch_id || !r.branch_id || r.branch_id === profile.branch_id
   )
+
+  const methods: PaymentMethod[] = (paymentMethods ?? []) as PaymentMethod[]
+
+  function buildCashBreakdown(session: NonNullable<typeof openSessions>[number]): CashBreakdown {
+    const movements = (session as any).cash_movement ?? []
+    let cashIncomes = 0
+    let totalWithdrawals = 0
+    let totalIncomes = 0
+    const nonCashMap = new Map<string, { type: string; total: number }>()
+
+    for (const m of movements) {
+      const pm = Array.isArray(m.payment_method) ? m.payment_method[0] : m.payment_method
+      const pmType: string | null = pm?.type ?? null
+      const pmName: string = pm?.name ?? 'Efectivo'
+
+      if (m.movement_type === 'withdrawal') {
+        totalWithdrawals += m.amount
+      } else {
+        totalIncomes += m.amount
+        if (isCashType(pmType)) {
+          cashIncomes += m.amount
+        } else {
+          const existing = nonCashMap.get(pmName)
+          if (existing) {
+            existing.total += m.amount
+          } else {
+            nonCashMap.set(pmName, { type: pmType ?? 'other', total: m.amount })
+          }
+        }
+      }
+    }
+
+    return {
+      cashExpected: (session.opening_amount ?? 0) + cashIncomes - totalWithdrawals,
+      nonCashTotals: Array.from(nonCashMap.entries()).map(([name, v]) => ({
+        name,
+        type: v.type,
+        total: v.total,
+      })),
+      totalIncomes,
+      totalWithdrawals,
+    }
+  }
 
   return (
     <div className="max-w-4xl">
@@ -124,14 +177,7 @@ export default async function CajaPage() {
               ? [opener.first_name, opener.last_name].filter(Boolean).join(' ')
               : null
 
-            const movements = (session as any)?.cash_movement ?? []
-            const sessionIncomes = movements
-              .filter((m: any) => m.movement_type === 'income')
-              .reduce((s: number, m: any) => s + m.amount, 0)
-            const sessionWithdrawals = movements
-              .filter((m: any) => m.movement_type === 'withdrawal')
-              .reduce((s: number, m: any) => s + m.amount, 0)
-            const expectedAmount = (session?.opening_amount ?? 0) + sessionIncomes - sessionWithdrawals
+            const cashBreakdown = session ? buildCashBreakdown(session) : null
 
             return (
               <div
@@ -154,11 +200,19 @@ export default async function CajaPage() {
                   </span>
                 </div>
 
-                {isOpen && session && (
+                {isOpen && session && cashBreakdown && (
                   <div className="mb-4 space-y-1">
                     <p className="text-xs text-gray-500">
                       Apertura: <span className="font-medium text-gray-700">{formatCOP(session.opening_amount ?? 0)}</span>
                     </p>
+                    <p className="text-xs text-gray-500">
+                      Efectivo esperado: <span className="font-medium text-emerald-700">{formatCOP(cashBreakdown.cashExpected)}</span>
+                    </p>
+                    {cashBreakdown.nonCashTotals.length > 0 && (
+                      <p className="text-xs text-gray-400">
+                        + {formatCOP(cashBreakdown.totalIncomes - cashBreakdown.totalWithdrawals - (cashBreakdown.cashExpected - (session.opening_amount ?? 0)))} otros medios
+                      </p>
+                    )}
                     {openerName && (
                       <p className="text-xs text-gray-400">Por: {openerName}</p>
                     )}
@@ -179,13 +233,17 @@ export default async function CajaPage() {
                     {!isOpen && (
                       <OpenSessionButton registerId={register.id} registerName={register.name} />
                     )}
-                    {isOpen && session && (
+                    {isOpen && session && cashBreakdown && (
                       <>
-                        <AddMovementButton sessionId={session.id} registerName={register.name} />
+                        <AddMovementButton
+                          sessionId={session.id}
+                          registerName={register.name}
+                          paymentMethods={methods}
+                        />
                         <CloseSessionButton
                           sessionId={session.id}
                           registerName={register.name}
-                          expectedAmount={expectedAmount}
+                          cashBreakdown={cashBreakdown}
                         />
                       </>
                     )}
