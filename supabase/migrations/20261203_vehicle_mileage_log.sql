@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS vehicle_mileage_log (
   mileage        int  NOT NULL,
   recorded_at    timestamptz NOT NULL DEFAULT now(),
   source         text NOT NULL CHECK (source IN ('customer', 'workshop')),
-  tenant_id      uuid REFERENCES tenant(id) ON DELETE SET NULL,
+  tenant_id      uuid REFERENCES tenants(id) ON DELETE SET NULL,
   work_order_id  uuid REFERENCES work_order(id) ON DELETE SET NULL,
   recorded_by    uuid REFERENCES user_profile(id) ON DELETE SET NULL,
   created_at     timestamptz NOT NULL DEFAULT now()
