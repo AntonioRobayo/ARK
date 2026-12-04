@@ -227,6 +227,7 @@ export async function changeStatus(formData: FormData) {
     })()
   }
 
+  revalidatePath('/work-orders')
   redirect(`/work-orders/${otId}`)
 }
 
