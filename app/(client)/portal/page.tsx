@@ -33,11 +33,22 @@ export default async function PortalHomePage() {
 
   const adminClient = createAdminClient()
 
-  const { data: customers } = await adminClient
+  // Try by app_user_id first (populated after first login with new auth flow),
+  // then fall back to email for customers who haven't re-authenticated yet.
+  let { data: customers } = await adminClient
     .from('customer')
     .select('id, first_name, last_name, tenant_id')
-    .eq('email', user.email)
+    .eq('app_user_id', user.id)
     .is('deleted_at', null)
+
+  if (!customers || customers.length === 0) {
+    const { data: byEmail } = await adminClient
+      .from('customer')
+      .select('id, first_name, last_name, tenant_id')
+      .eq('email', user.email!)
+      .is('deleted_at', null)
+    customers = byEmail
+  }
 
   const customerList = customers ?? []
   const customerIds = customerList.map((c: any) => c.id)
