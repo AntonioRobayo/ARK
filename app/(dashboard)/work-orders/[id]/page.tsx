@@ -55,14 +55,45 @@ export default async function WorkOrderDetailPage({
   const vehicle    = Array.isArray(ot.vehicle)     ? ot.vehicle[0]    : ot.vehicle as any
   const technician = Array.isArray(ot.technician)  ? ot.technician[0] : ot.technician as any
 
-  const [{ data: findings }, { data: quotations }, { data: assignments }, { data: invoice }, { data: attachments }, { data: tenant }] = await Promise.all([
+  const [{ data: findings }, { data: quotations }, { data: assignments }, { data: invoice }, { data: attachments }, { data: tenant }, { data: eventLog }, { data: statusLog }] = await Promise.all([
     admin.from('work_order_finding').select('id, description, severity, status, created_at').eq('work_order_id', id).order('created_at'),
     admin.from('quotation').select('id, status, total, created_at').eq('work_order_id', id).order('created_at', { ascending: false }).limit(3),
     admin.from('ot_assignment').select('id, area_name, technician:technician_id(first_name, last_name), status').eq('work_order_id', id),
     admin.from('invoice').select('id, total, paid_amount, status').eq('work_order_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
     admin.from('work_order_drive_attachment').select('id, section, drive_file_id, drive_thumb_url, original_name, mime_type, size_kb, created_at').eq('work_order_id', id).order('created_at'),
     admin.from('tenants').select('gdrive_enabled, gdrive_root_folder_id').eq('id', ot.tenant_id).single(),
+    admin.from('work_order_event_log').select('id, event_type, description, performed_by, created_at').eq('work_order_id', id).order('created_at', { ascending: false }).limit(100),
+    admin.from('work_order_status_log').select('id, from_status, to_status, changed_by, reason, created_at').eq('work_order_id', id).order('created_at', { ascending: false }).limit(50),
   ])
+
+  // Resolve performer names for timeline
+  const allPerformerIds = [...new Set([
+    ...(eventLog ?? []).map((e: any) => e.performed_by),
+    ...(statusLog ?? []).map((s: any) => s.changed_by),
+  ].filter(Boolean))]
+  const { data: performers } = allPerformerIds.length
+    ? await admin.from('user_profile').select('id, first_name, last_name').in('id', allPerformerIds)
+    : { data: [] }
+  const nameMap: Record<string, string> = Object.fromEntries(
+    (performers ?? []).map((p: any) => [p.id, [p.first_name, p.last_name].filter(Boolean).join(' ')])
+  )
+
+  // Merge and sort timeline entries newest-first
+  type TimelineEntry = { ts: string; label: string; performer: string; kind: 'status' | 'event' }
+  const timeline: TimelineEntry[] = [
+    ...(statusLog ?? []).map((s: any): TimelineEntry => ({
+      ts: s.created_at,
+      label: `Estado: ${STATUS_LABEL[s.to_status] ?? s.to_status}${s.reason ? ` — ${s.reason}` : ''}`,
+      performer: nameMap[s.changed_by] ?? '—',
+      kind: 'status',
+    })),
+    ...(eventLog ?? []).map((e: any): TimelineEntry => ({
+      ts: e.created_at,
+      label: e.description,
+      performer: nameMap[e.performed_by] ?? '—',
+      kind: 'event',
+    })),
+  ].sort((a, b) => b.ts.localeCompare(a.ts))
 
   const status = ot.status as WorkOrderStatus
   const allowedTransitions = STATUS_TRANSITIONS[status] ?? []
@@ -306,6 +337,28 @@ export default async function WorkOrderDetailPage({
           driveEnabled={driveEnabled}
         />
       </div>
+
+      {/* Bitácora / Timeline */}
+      {timeline.length > 0 && (
+        <div className="bg-white border border-gray-200 rounded-xl p-5">
+          <h2 className="text-sm font-semibold text-gray-700 mb-4">Bitácora</h2>
+          <div className="relative pl-4">
+            <div className="absolute left-0 top-0 bottom-0 w-px bg-gray-100" />
+            <div className="space-y-3">
+              {timeline.map((entry, i) => (
+                <div key={i} className="relative">
+                  <div className={`absolute -left-[17px] top-1 w-2 h-2 rounded-full border-2 border-white ${entry.kind === 'status' ? 'bg-slate-500' : 'bg-orange-400'}`} />
+                  <p className="text-sm text-gray-800 leading-snug">{entry.label}</p>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    {new Intl.DateTimeFormat('es-CO', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(entry.ts))}
+                    {entry.performer !== '—' && <span className="ml-2">· {entry.performer}</span>}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Facturación / Pago */}
       <div className="bg-white border border-gray-200 rounded-xl p-5">
