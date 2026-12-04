@@ -10,6 +10,7 @@ type InventoryItem = {
   sale_price: number | null
   unit_of_measure: string | null
   available: number
+  compatible: boolean | null // null = sin datos de compatibilidad registrados
 }
 
 type Props = {
@@ -17,6 +18,7 @@ type Props = {
   workOrderId: string
   currentTotal: number
   inventoryItems: InventoryItem[]
+  vehicleLabel?: string
 }
 
 const ITEM_TYPE_MAP: Record<string, string> = {
@@ -26,7 +28,7 @@ const ITEM_TYPE_MAP: Record<string, string> = {
   service: 'service',
 }
 
-export default function AddQuotationItemForm({ quotationId, workOrderId, currentTotal, inventoryItems }: Props) {
+export default function AddQuotationItemForm({ quotationId, workOrderId, currentTotal, inventoryItems, vehicleLabel }: Props) {
   const [query, setQuery] = useState('')
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null)
   const [showDropdown, setShowDropdown] = useState(false)
@@ -40,7 +42,14 @@ export default function AddQuotationItemForm({ quotationId, workOrderId, current
   const formRef = useRef<HTMLFormElement>(null)
 
   const filtered = query.length >= 1
-    ? inventoryItems.filter(i => i.name.toLowerCase().includes(query.toLowerCase())).slice(0, 8)
+    ? inventoryItems
+        .filter(i => i.name.toLowerCase().includes(query.toLowerCase()))
+        .sort((a, b) => {
+          // compatible=true primero, luego null (sin datos), luego false
+          const rank = (i: InventoryItem) => i.compatible === true ? 0 : i.compatible === null ? 1 : 2
+          return rank(a) - rank(b)
+        })
+        .slice(0, 8)
     : []
 
   function selectInventoryItem(item: InventoryItem) {
@@ -88,7 +97,10 @@ export default function AddQuotationItemForm({ quotationId, workOrderId, current
 
         {/* Inventory search */}
         <div className="relative">
-          <label className="block text-xs text-gray-500 mb-1">Buscar en inventario (opcional)</label>
+          <label className="block text-xs text-gray-500 mb-1">
+            Buscar en inventario (opcional)
+            {vehicleLabel && <span className="ml-1 text-gray-400">· vehículo: {vehicleLabel}</span>}
+          </label>
           <div className="flex gap-2">
             <input
               type="text"
@@ -115,8 +127,20 @@ export default function AddQuotationItemForm({ quotationId, workOrderId, current
                     onMouseDown={() => selectInventoryItem(item)}
                     className="w-full text-left px-3 py-2 hover:bg-orange-50 text-sm flex items-center justify-between gap-3"
                   >
-                    <div>
-                      <p className="font-medium text-gray-900">{item.name}</p>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="font-medium text-gray-900">{item.name}</p>
+                        {item.compatible === true && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-green-100 text-green-700 whitespace-nowrap">
+                            ✓ Compatible
+                          </span>
+                        )}
+                        {item.compatible === false && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-400 whitespace-nowrap">
+                            Otro vehículo
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-gray-400">{item.type ?? 'repuesto'}</p>
                     </div>
                     <div className="text-right shrink-0">

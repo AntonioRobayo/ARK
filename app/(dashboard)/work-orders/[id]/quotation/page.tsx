@@ -68,17 +68,26 @@ export default async function QuotationPage({
       .order('created_at', { ascending: false }),
     admin
       .from('inventory_item')
-      .select('id, name, type, sale_price, unit_of_measure, inventory_stock(quantity_on_hand, quantity_reserved)')
+      .select('id, name, type, sale_price, unit_of_measure, inventory_stock(quantity_on_hand, quantity_reserved), inventory_item_compatibility(brand, model, year_from, year_to)')
       .eq('tenant_id', ot.tenant_id)
       .eq('is_active', true)
       .is('deleted_at', null)
       .order('name'),
   ])
 
+  const vehicleBrand = vehicle?.brand?.toLowerCase() ?? ''
+  const vehicleModel = vehicle?.model?.toLowerCase() ?? ''
+
   const inventoryItems = (inventoryItemsRaw ?? []).map((item: any) => {
     const stock = Array.isArray(item.inventory_stock) ? item.inventory_stock[0] : item.inventory_stock
     const onHand = Number(stock?.quantity_on_hand ?? 0)
     const reserved = Number(stock?.quantity_reserved ?? 0)
+    const compatibilities: any[] = Array.isArray(item.inventory_item_compatibility) ? item.inventory_item_compatibility : []
+    const compatible = compatibilities.length > 0 && compatibilities.some((c: any) => {
+      const brandMatch = c.brand?.toLowerCase() === vehicleBrand
+      const modelMatch = !c.model || !vehicleModel || c.model.toLowerCase() === vehicleModel
+      return brandMatch && modelMatch
+    })
     return {
       id: item.id,
       name: item.name,
@@ -86,6 +95,7 @@ export default async function QuotationPage({
       sale_price: item.sale_price,
       unit_of_measure: item.unit_of_measure,
       available: onHand - reserved,
+      compatible: compatibilities.length > 0 ? compatible : null, // null = sin datos de compatibilidad
     }
   })
 
@@ -261,6 +271,7 @@ export default async function QuotationPage({
               workOrderId={id}
               currentTotal={quotation.total ?? 0}
               inventoryItems={inventoryItems}
+              vehicleLabel={vehicle ? `${vehicle.brand ?? ''} ${vehicle.model ?? ''}`.trim() : ''}
             />
           )}
         </div>
