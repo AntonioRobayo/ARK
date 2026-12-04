@@ -2,7 +2,8 @@ import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
-import { upsertQuotation, addQuotationItem, removeQuotationItem, changeQuotationStatus } from './actions'
+import { upsertQuotation, removeQuotationItem, changeQuotationStatus } from './actions'
+import AddQuotationItemForm from './AddQuotationItemForm'
 
 function fmt(n: number | null | undefined) {
   if (n == null) return '—'
@@ -59,11 +60,34 @@ export default async function QuotationPage({
   const customer = Array.isArray(ot.customer) ? ot.customer[0] : ot.customer as any
   const vehicle  = Array.isArray(ot.vehicle)  ? ot.vehicle[0]  : ot.vehicle as any
 
-  const { data: quotations } = await admin
-    .from('quotation')
-    .select('id, number, status, subtotal, tax_amount, discount_amount, total, notes, created_at, quotation_item(id, description, quantity, unit_price, item_type, tax_rate_snapshot, discount_pct, subtotal)')
-    .eq('work_order_id', id)
-    .order('created_at', { ascending: false })
+  const [{ data: quotations }, { data: inventoryItemsRaw }] = await Promise.all([
+    admin
+      .from('quotation')
+      .select('id, number, status, subtotal, tax_amount, discount_amount, total, notes, created_at, quotation_item(id, description, quantity, unit_price, item_type, tax_rate_snapshot, discount_pct, subtotal)')
+      .eq('work_order_id', id)
+      .order('created_at', { ascending: false }),
+    admin
+      .from('inventory_item')
+      .select('id, name, type, sale_price, unit_of_measure, inventory_stock(quantity_on_hand, quantity_reserved)')
+      .eq('tenant_id', ot.tenant_id)
+      .eq('is_active', true)
+      .is('deleted_at', null)
+      .order('name'),
+  ])
+
+  const inventoryItems = (inventoryItemsRaw ?? []).map((item: any) => {
+    const stock = Array.isArray(item.inventory_stock) ? item.inventory_stock[0] : item.inventory_stock
+    const onHand = Number(stock?.quantity_on_hand ?? 0)
+    const reserved = Number(stock?.quantity_reserved ?? 0)
+    return {
+      id: item.id,
+      name: item.name,
+      type: item.type,
+      sale_price: item.sale_price,
+      unit_of_measure: item.unit_of_measure,
+      available: onHand - reserved,
+    }
+  })
 
   const quotation = quotations?.[0] ?? null
   const items = (quotation?.quotation_item ?? []) as any[]
@@ -232,52 +256,12 @@ export default async function QuotationPage({
 
           {/* Agregar ítem */}
           {editable && (
-            <div className="border-t border-gray-100 pt-4">
-              <h3 className="text-xs font-semibold text-gray-600 mb-3">Agregar ítem</h3>
-              <form action={addQuotationItem} className="space-y-3">
-                <input type="hidden" name="quotation_id" value={quotation.id} />
-                <input type="hidden" name="work_order_id" value={id} />
-                <input type="hidden" name="current_total" value={quotation.total ?? 0} />
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="col-span-2">
-                    <input name="description" type="text" required placeholder="Descripción del servicio o repuesto"
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400" />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-gray-500 mb-1">Tipo</label>
-                    <select name="item_type" className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400">
-                      <option value="service">Servicio</option>
-                      <option value="part">Repuesto</option>
-                      <option value="labor">Mano de obra</option>
-                      <option value="other">Otro</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs text-gray-500 mb-1">Cantidad</label>
-                    <input name="quantity" type="number" defaultValue="1" min="0.01" step="0.01"
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400" />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-gray-500 mb-1">Precio unitario (COP)</label>
-                    <input name="unit_price" type="number" defaultValue="0" min="0"
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400" />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-gray-500 mb-1">IVA %</label>
-                    <select name="tax_rate" className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400">
-                      <option value="0">0%</option>
-                      <option value="5">5%</option>
-                      <option value="19">19%</option>
-                    </select>
-                  </div>
-                </div>
-
-                <button type="submit" className="w-full py-2 bg-slate-700 text-white text-sm font-medium rounded-lg hover:bg-slate-800 transition-colors">
-                  + Agregar ítem
-                </button>
-              </form>
-            </div>
+            <AddQuotationItemForm
+              quotationId={quotation.id}
+              workOrderId={id}
+              currentTotal={quotation.total ?? 0}
+              inventoryItems={inventoryItems}
+            />
           )}
         </div>
       )}
