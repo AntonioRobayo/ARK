@@ -4,22 +4,15 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { STATUS_LABEL, STATUS_COLOR, PRIORITY_LABEL, PRIORITY_COLOR, STATUS_TRANSITIONS } from '@/lib/work-order-utils'
 import type { WorkOrderStatus } from '@/types/database'
-import { changeStatus, addFinding, deleteFinding, notifyReception, notifyCustomerFindings } from './actions'
+import { changeStatus, notifyReception } from './actions'
 import { OTGallery } from '@/components/work-orders/OTGallery'
+import { FindingsSection } from '@/components/work-orders/FindingsSection'
 
 function fmt(d: string | null | undefined) {
   if (!d) return '—'
   return new Date(d).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
-const SEVERITY_LABEL: Record<string, string> = {
-  minor: 'Menor', moderate: 'Moderado', critical: 'Crítico',
-}
-const SEVERITY_COLOR: Record<string, string> = {
-  minor: 'bg-yellow-50 text-yellow-700 border-yellow-200',
-  moderate: 'bg-orange-50 text-orange-700 border-orange-200',
-  critical: 'bg-red-50 text-red-700 border-red-200',
-}
 
 export default async function WorkOrderDetailPage({
   params,
@@ -56,7 +49,7 @@ export default async function WorkOrderDetailPage({
   const technician = Array.isArray(ot.technician)  ? ot.technician[0] : ot.technician as any
 
   const [{ data: findings }, { data: quotations }, { data: assignments }, { data: invoice }, { data: attachments }, { data: tenant }, { data: eventLog }, { data: statusLog }] = await Promise.all([
-    admin.from('work_order_finding').select('id, description, severity, status, created_at').eq('work_order_id', id).order('created_at'),
+    admin.from('work_order_finding').select('id, description, severity, status, notified_at, customer_responded_at').eq('work_order_id', id).order('created_at'),
     admin.from('quotation').select('id, status, total, created_at').eq('work_order_id', id).order('created_at', { ascending: false }).limit(3),
     admin.from('ot_assignment').select('id, area_name, technician:technician_id(first_name, last_name), status').eq('work_order_id', id),
     admin.from('invoice').select('id, total, paid_amount, status').eq('work_order_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
@@ -101,8 +94,7 @@ export default async function WorkOrderDetailPage({
   const statusClass  = STATUS_COLOR[status] ?? 'bg-gray-100 text-gray-600'
   const priorityClass = PRIORITY_COLOR[ot.priority] ?? 'bg-gray-100 text-gray-600'
 
-  const pendingFindings = (findings ?? []).filter(f => f.status === 'pending')
-  const driveEnabled = !!(tenant as any)?.gdrive_enabled
+const driveEnabled = !!(tenant as any)?.gdrive_enabled
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -196,14 +188,6 @@ export default async function WorkOrderDetailPage({
           ) : (
             <span className="text-xs text-gray-400">Correo de recepción enviado {fmt(ot.reception_notified_at)}</span>
           )}
-          {pendingFindings.length > 0 && (
-            <form action={notifyCustomerFindings}>
-              <input type="hidden" name="ot_id" value={id} />
-              <button type="submit" className="text-xs px-3 py-1.5 border border-orange-300 text-orange-700 rounded-lg hover:bg-orange-50 transition-colors">
-                Notificar {pendingFindings.length} hallazgo{pendingFindings.length !== 1 ? 's' : ''} al cliente
-              </button>
-            </form>
-          )}
         </div>
       </div>
 
@@ -229,44 +213,14 @@ export default async function WorkOrderDetailPage({
       )}
 
       {/* Diagnóstico / Hallazgos */}
-      <div className="bg-white border border-gray-200 rounded-xl p-5">
-        <h2 className="text-sm font-semibold text-gray-700 mb-3">Diagnóstico — Hallazgos</h2>
-
-        {(findings ?? []).length === 0 ? (
-          <p className="text-xs text-gray-400 italic mb-4">Sin hallazgos registrados.</p>
-        ) : (
-          <div className="space-y-2 mb-4">
-            {findings!.map(f => (
-              <div key={f.id} className={`flex items-start gap-2 p-2.5 rounded-lg border ${SEVERITY_COLOR[f.severity] ?? 'bg-gray-50 border-gray-200'}`}>
-                <span className="text-xs font-medium shrink-0 mt-0.5">{SEVERITY_LABEL[f.severity] ?? f.severity}</span>
-                <p className="text-sm flex-1">{f.description}</p>
-                <span className="text-xs text-gray-400 shrink-0">{f.status === 'pending' ? 'Pendiente' : f.status === 'notified' ? 'Notificado' : 'Aprobado'}</span>
-                {f.status === 'pending' && (
-                  <form action={deleteFinding}>
-                    <input type="hidden" name="finding_id" value={f.id} />
-                    <input type="hidden" name="ot_id" value={id} />
-                    <button type="submit" className="text-red-400 hover:text-red-600 text-xs shrink-0">✕</button>
-                  </form>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        <form action={addFinding} className="flex gap-2">
-          <input type="hidden" name="ot_id" value={id} />
-          <input name="description" type="text" required placeholder="Descripción del hallazgo"
-            className="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400" />
-          <select name="severity" className="px-2 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400">
-            <option value="minor">Menor</option>
-            <option value="moderate" selected>Moderado</option>
-            <option value="critical">Crítico</option>
-          </select>
-          <button type="submit" className="px-3 py-2 bg-slate-700 text-white text-sm rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap">
-            Agregar
-          </button>
-        </form>
-      </div>
+      <FindingsSection
+        otId={id}
+        findings={findings ?? []}
+        customerEmail={customer?.email}
+        customerName={customer ? `${customer.first_name} ${customer.last_name}` : ''}
+        otNumber={ot.number}
+        vehiclePlate={vehicle?.plate ?? ''}
+      />
 
       {/* Cotización */}
       <div className="bg-white border border-gray-200 rounded-xl p-5">
