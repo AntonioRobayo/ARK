@@ -1,0 +1,228 @@
+'use client'
+
+import { useRef } from 'react'
+import {
+  addAreaPhase,
+  removeAreaPhase,
+  assignTechnicianToPhase,
+  updatePhaseStatus,
+} from '@/app/(dashboard)/work-orders/[id]/area-route-actions'
+
+const STATUS_LABEL: Record<string, string> = {
+  pending: 'Pendiente',
+  in_progress: 'En proceso',
+  completed: 'Completado',
+  skipped: 'Omitido',
+}
+
+const STATUS_COLOR: Record<string, string> = {
+  pending: 'bg-gray-100 text-gray-500',
+  in_progress: 'bg-blue-50 text-blue-600',
+  completed: 'bg-emerald-50 text-emerald-600',
+  skipped: 'bg-amber-50 text-amber-500',
+}
+
+export interface AreaPhase {
+  id: string
+  phase_order: number
+  status: string
+  area_id: string
+  area: { name: string; color: string | null } | null
+  assigned_to_id: string | null
+  assigned_to: { first_name: string; last_name: string | null } | null
+  started_at: string | null
+  completed_at: string | null
+}
+
+export interface WorkshopArea {
+  id: string
+  name: string
+  color: string | null
+}
+
+export interface TenantUser {
+  id: string
+  first_name: string
+  last_name: string | null
+}
+
+interface Props {
+  otId: string
+  phases: AreaPhase[]
+  areas: WorkshopArea[]
+  users: TenantUser[]
+}
+
+export function AreaRouteSection({ otId, phases, areas, users }: Props) {
+  const addFormRef = useRef<HTMLFormElement>(null)
+
+  const usedAreaIds = new Set(phases.map(p => p.area_id))
+  const availableAreas = areas.filter(a => !usedAreaIds.has(a.id))
+
+  return (
+    <div className="bg-white border border-gray-200 rounded-xl p-4">
+      <div className="flex items-center justify-between mb-3">
+        <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Ruta por áreas</p>
+        <span className="text-xs text-gray-400">{phases.length} fase{phases.length !== 1 ? 's' : ''}</span>
+      </div>
+
+      {/* Lista de fases */}
+      {phases.length > 0 ? (
+        <div className="space-y-2 mb-4">
+          {phases.map((phase, idx) => (
+            <div key={phase.id} className="border border-gray-100 rounded-lg p-3 bg-gray-50">
+              <div className="flex items-start gap-2.5">
+                {/* Número de orden */}
+                <span className="flex-shrink-0 w-5 h-5 rounded-full bg-gray-200 text-gray-500 text-xs font-bold flex items-center justify-center mt-0.5">
+                  {idx + 1}
+                </span>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {/* Color dot + nombre de área */}
+                    <div className="flex items-center gap-1.5">
+                      {phase.area?.color && (
+                        <span
+                          className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                          style={{ backgroundColor: phase.area.color }}
+                        />
+                      )}
+                      <span className="text-sm font-medium text-gray-800">
+                        {phase.area?.name ?? 'Área desconocida'}
+                      </span>
+                    </div>
+
+                    {/* Badge de estado */}
+                    <span className={`text-xs px-1.5 py-0.5 rounded font-medium ${STATUS_COLOR[phase.status] ?? 'bg-gray-100 text-gray-500'}`}>
+                      {STATUS_LABEL[phase.status] ?? phase.status}
+                    </span>
+                  </div>
+
+                  {/* Técnico asignado */}
+                  <div className="mt-2">
+                    <form action={assignTechnicianToPhase} className="flex items-center gap-2">
+                      <input type="hidden" name="phase_id" value={phase.id} />
+                      <input type="hidden" name="work_order_id" value={otId} />
+                      <select
+                        name="technician_id"
+                        defaultValue={phase.assigned_to_id ?? ''}
+                        onChange={e => {
+                          const form = e.currentTarget.form
+                          if (form) form.requestSubmit()
+                        }}
+                        className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-slate-400 bg-white"
+                      >
+                        <option value="">Sin asignar</option>
+                        {users.map(u => (
+                          <option key={u.id} value={u.id}>
+                            {u.first_name} {u.last_name ?? ''}
+                          </option>
+                        ))}
+                      </select>
+                      {phase.assigned_to && (
+                        <span className="text-xs text-gray-400">
+                          Asignado a {phase.assigned_to.first_name}
+                        </span>
+                      )}
+                    </form>
+                  </div>
+
+                  {/* Botones de estado */}
+                  <div className="mt-2 flex items-center gap-2 flex-wrap">
+                    {phase.status === 'pending' && (
+                      <>
+                        <form action={updatePhaseStatus}>
+                          <input type="hidden" name="phase_id" value={phase.id} />
+                          <input type="hidden" name="work_order_id" value={otId} />
+                          <input type="hidden" name="status" value="in_progress" />
+                          <button type="submit"
+                            className="text-xs px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">
+                            Iniciar
+                          </button>
+                        </form>
+                        <form action={updatePhaseStatus}>
+                          <input type="hidden" name="phase_id" value={phase.id} />
+                          <input type="hidden" name="work_order_id" value={otId} />
+                          <input type="hidden" name="status" value="skipped" />
+                          <button type="submit"
+                            className="text-xs px-2.5 py-1 border border-gray-200 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors">
+                            Omitir
+                          </button>
+                        </form>
+                        <form action={removeAreaPhase}>
+                          <input type="hidden" name="phase_id" value={phase.id} />
+                          <input type="hidden" name="work_order_id" value={otId} />
+                          <button type="submit"
+                            className="text-xs px-2 py-1 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                            ✕
+                          </button>
+                        </form>
+                      </>
+                    )}
+                    {phase.status === 'in_progress' && (
+                      <form action={updatePhaseStatus}>
+                        <input type="hidden" name="phase_id" value={phase.id} />
+                        <input type="hidden" name="work_order_id" value={otId} />
+                        <input type="hidden" name="status" value="completed" />
+                        <button type="submit"
+                          className="text-xs px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-medium transition-colors">
+                          Completar
+                        </button>
+                      </form>
+                    )}
+                    {phase.started_at && (
+                      <span className="text-xs text-gray-300">
+                        {phase.status === 'in_progress' ? 'Iniciado' : 'Completado'}{' '}
+                        {new Date(phase.completed_at ?? phase.started_at!).toLocaleDateString('es-CO', {
+                          day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
+                        })}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-gray-400 py-1 mb-4">Sin áreas asignadas a esta OT.</p>
+      )}
+
+      {/* Agregar área */}
+      {availableAreas.length > 0 && (
+        <form ref={addFormRef} action={addAreaPhase} className="border-t border-gray-100 pt-3 flex items-center gap-2">
+          <input type="hidden" name="work_order_id" value={otId} />
+          <select
+            name="area_id"
+            required
+            className="flex-1 text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-400 bg-white"
+          >
+            <option value="">Seleccionar área…</option>
+            {availableAreas.map(a => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="submit"
+            className="text-sm bg-slate-800 hover:bg-slate-700 text-white font-medium px-3 py-2 rounded-lg transition-colors whitespace-nowrap"
+          >
+            + Agregar
+          </button>
+        </form>
+      )}
+      {availableAreas.length === 0 && areas.length > 0 && phases.length > 0 && (
+        <p className="text-xs text-gray-300 border-t border-gray-100 pt-3">
+          Todas las áreas ya están en la ruta.
+        </p>
+      )}
+      {areas.length === 0 && (
+        <p className="text-xs text-gray-400 border-t border-gray-100 pt-3">
+          No hay áreas configuradas.{' '}
+          <a href="/settings/areas" className="underline hover:text-gray-600">Configurar áreas →</a>
+        </p>
+      )}
+    </div>
+  )
+}

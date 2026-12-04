@@ -1,0 +1,88 @@
+'use server'
+
+import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
+
+async function getActorContext() {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) redirect('/auth/login')
+  const admin = createAdminClient()
+  const { data: profile } = await admin.from('user_profile').select('tenant_id').eq('id', user.id).single()
+  if (!profile?.tenant_id) redirect('/auth/login')
+  return { user, admin, tenantId: profile.tenant_id }
+}
+
+export async function addAreaPhase(formData: FormData) {
+  const { user, admin, tenantId } = await getActorContext()
+  const workOrderId = formData.get('work_order_id') as string
+  const areaId = formData.get('area_id') as string
+  if (!workOrderId || !areaId) return
+
+  // next phase_order = max + 1
+  const { data: existing } = await admin
+    .from('work_order_area_phase')
+    .select('phase_order')
+    .eq('work_order_id', workOrderId)
+    .order('phase_order', { ascending: false })
+    .limit(1)
+
+  const nextOrder = (existing?.[0]?.phase_order ?? -1) + 1
+
+  await admin.from('work_order_area_phase').insert({
+    tenant_id: tenantId,
+    work_order_id: workOrderId,
+    area_id: areaId,
+    phase_order: nextOrder,
+    status: 'pending',
+    created_by: user.id,
+  })
+
+  revalidatePath(`/work-orders/${workOrderId}`)
+}
+
+export async function removeAreaPhase(formData: FormData) {
+  const { admin } = await getActorContext()
+  const phaseId = formData.get('phase_id') as string
+  const workOrderId = formData.get('work_order_id') as string
+  if (!phaseId || !workOrderId) return
+
+  await admin.from('work_order_area_phase').delete().eq('id', phaseId)
+
+  revalidatePath(`/work-orders/${workOrderId}`)
+}
+
+export async function assignTechnicianToPhase(formData: FormData) {
+  const { user, admin } = await getActorContext()
+  const phaseId = formData.get('phase_id') as string
+  const workOrderId = formData.get('work_order_id') as string
+  const technicianId = (formData.get('technician_id') as string) || null
+
+  if (!phaseId || !workOrderId) return
+
+  await admin.from('work_order_area_phase').update({
+    assigned_to_id: technicianId,
+    assigned_by_id: technicianId ? user.id : null,
+    assigned_at: technicianId ? new Date().toISOString() : null,
+  }).eq('id', phaseId)
+
+  revalidatePath(`/work-orders/${workOrderId}`)
+}
+
+export async function updatePhaseStatus(formData: FormData) {
+  const { admin } = await getActorContext()
+  const phaseId = formData.get('phase_id') as string
+  const workOrderId = formData.get('work_order_id') as string
+  const status = formData.get('status') as string
+  if (!phaseId || !workOrderId || !status) return
+
+  const updates: Record<string, any> = { status }
+  if (status === 'in_progress') updates.started_at = new Date().toISOString()
+  if (status === 'completed') updates.completed_at = new Date().toISOString()
+
+  await admin.from('work_order_area_phase').update(updates).eq('id', phaseId)
+
+  revalidatePath(`/work-orders/${workOrderId}`)
+}

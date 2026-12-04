@@ -14,6 +14,7 @@ import { TimeTracker } from '@/components/work-orders/TimeTracker'
 import { OTGallery } from '@/components/work-orders/OTGallery'
 import { FindingsSection } from '@/components/work-orders/FindingsSection'
 import { CustomerPartsSection } from '@/components/work-orders/CustomerPartsSection'
+import { AreaRouteSection } from '@/components/work-orders/AreaRouteSection'
 import { AutoRefreshOnce } from '@/components/work-orders/AutoRefreshOnce'
 
 export default async function WorkOrderDetailPage({
@@ -42,6 +43,8 @@ export default async function WorkOrderDetailPage({
     { data: auditLog },
     { data: customerParts },
     { data: custodyItems },
+    { data: areaPhases },
+    { data: workshopAreas },
   ] = await Promise.all([
     adminClient
       .from('work_order')
@@ -104,9 +107,30 @@ export default async function WorkOrderDetailPage({
       .select('id, description, location')
       .eq('work_order_id', id)
       .order('created_at', { ascending: true }),
+    adminClient
+      .from('work_order_area_phase')
+      .select(`
+        id, phase_order, status, area_id, assigned_to_id, started_at, completed_at,
+        area:area_id(name, color),
+        assigned_to:assigned_to_id(first_name, last_name)
+      `)
+      .eq('work_order_id', id)
+      .order('phase_order', { ascending: true }),
+    adminClient
+      .from('workshop_area')
+      .select('id, name, color')
+      .eq('is_active', true)
+      .order('sort_order', { ascending: true }),
   ])
 
   if (!ot) notFound()
+
+  const { data: tenantUsers } = await adminClient
+    .from('user_profile')
+    .select('id, first_name, last_name')
+    .eq('tenant_id', ot.tenant_id)
+    .eq('is_active', true)
+    .order('first_name', { ascending: true })
 
   // Check if Drive is enabled for this tenant
   const { data: myProfile } = await adminClient.from('user_profile').select('tenant_id').eq('id', user.id).single()
@@ -283,7 +307,13 @@ export default async function WorkOrderDetailPage({
             </div>
           </div>
 
-          {/* Hallazgos de diagnóstico */}
+          {/* Ruta por áreas */}
+          <AreaRouteSection
+            otId={id}
+            phases={(areaPhases ?? []) as any[]}
+            areas={(workshopAreas ?? []) as any[]}
+            users={(tenantUsers ?? []) as any[]}
+          />
 
           {/* Hallazgos de diagnóstico */}
           <FindingsSection
