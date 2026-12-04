@@ -28,10 +28,36 @@ export default async function WorkOrdersPage({
   const adminClient = createAdminClient()
   const { data: profile } = await adminClient
     .from('user_profile')
-    .select('tenant_id')
+    .select('tenant_id, role')
     .eq('id', user.id)
     .single()
   if (!profile?.tenant_id) redirect('/superadmin')
+
+  const isMechanic = profile.role === 'mechanic'
+
+  // Para mecánicos: obtener IDs de OTs asignadas (legacy ot_assignment + area phases)
+  let mechanicOtIds: string[] | null = null
+  if (isMechanic) {
+    const [{ data: legacyAssignments }, { data: areaAssignments }] = await Promise.all([
+      adminClient
+        .from('ot_assignment')
+        .select('work_order_id')
+        .eq('tenant_id', profile.tenant_id)
+        .eq('technician_id', user.id)
+        .neq('status', 'done')
+        .not('work_order_id', 'is', null),
+      adminClient
+        .from('work_order_area_phase')
+        .select('work_order_id')
+        .eq('assigned_to_id', user.id)
+        .in('status', ['pending', 'in_progress']),
+    ])
+    const idSet = new Set<string>([
+      ...(legacyAssignments ?? []).map((a: any) => a.work_order_id).filter(Boolean),
+      ...(areaAssignments ?? []).map((a: any) => a.work_order_id).filter(Boolean),
+    ])
+    mechanicOtIds = [...idSet]
+  }
 
   const t = await getTranslations('workOrders')
 
@@ -52,18 +78,32 @@ export default async function WorkOrdersPage({
     .order(sort === 'delivery' ? 'estimated_delivery_at' : 'created_at', { ascending: sort === 'delivery', nullsFirst: false })
     .limit(50)
 
+  if (isMechanic && mechanicOtIds !== null) {
+    if (mechanicOtIds.length === 0) {
+      ordersQuery = ordersQuery.in('id', ['__no_match__'])
+    } else {
+      ordersQuery = ordersQuery.in('id', mechanicOtIds)
+    }
+  }
+
   if (q) {
     ordersQuery = ordersQuery.or(`number.ilike.%${q}%`)
   }
 
   // COUNT per status group (HEAD queries) + current group rows — all in parallel
-  const countQueries = STATUS_GROUPS.map(g =>
-    adminClient
+  const countQueries = STATUS_GROUPS.map(g => {
+    let cq = adminClient
       .from('work_order')
       .select('*', { count: 'exact', head: true })
       .eq('tenant_id', profile.tenant_id)
       .in('status', g.statuses)
-  )
+    if (isMechanic && mechanicOtIds !== null) {
+      cq = mechanicOtIds.length === 0
+        ? cq.in('id', ['__no_match__'])
+        : cq.in('id', mechanicOtIds)
+    }
+    return cq
+  })
 
   const [countResults, { data: orders }] = await Promise.all([
     Promise.all(countQueries),
@@ -85,7 +125,9 @@ export default async function WorkOrdersPage({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{t('title')}</h1>
-          <p className="text-sm text-gray-500 mt-0.5">{t('count', { n: totalCount })}</p>
+          <p className="text-sm text-gray-500 mt-0.5">
+            {isMechanic ? 'Mis OTs asignadas' : t('count', { n: totalCount })}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex gap-1 bg-gray-100 p-1 rounded-lg text-xs flex-1 sm:flex-none">
@@ -98,12 +140,14 @@ export default async function WorkOrdersPage({
               Fecha entrega
             </Link>
           </div>
-          <Link
-            href="/work-orders/new"
-            className="bg-[#FF7316] hover:bg-[#EA580C] text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors whitespace-nowrap"
-          >
-            {t('newBtn')}
-          </Link>
+          {!isMechanic && (
+            <Link
+              href="/work-orders/new"
+              className="bg-[#FF7316] hover:bg-[#EA580C] text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors whitespace-nowrap"
+            >
+              {t('newBtn')}
+            </Link>
+          )}
         </div>
       </div>
 
