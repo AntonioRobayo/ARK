@@ -32,6 +32,23 @@ export async function portalAuthAction(
     }
 
     const admin = createAdminClient()
+
+    // Block emails that don't exist in the customer table
+    const { data: customerRows } = await admin
+      .from('customer')
+      .select('id')
+      .eq('email', email)
+      .is('deleted_at', null)
+      .limit(1)
+
+    if (!customerRows || customerRows.length === 0) {
+      return {
+        step: 'email',
+        email,
+        error: 'No encontramos una cuenta asociada a este correo. Contacta al taller para registrarte.',
+      }
+    }
+
     const { data: { users } } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 })
     const userExists = (users ?? []).some(u => u.email === email)
 
