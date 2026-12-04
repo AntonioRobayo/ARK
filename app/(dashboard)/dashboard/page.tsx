@@ -102,6 +102,17 @@ export default async function DashboardPage() {
     return Math.floor((todayStart.getTime() - date.getTime()) / 86400000)
   }
 
+  // ── Vehículos en taller (días de permanencia) — solo gerentes ───────────
+  const vehiclesInShop = isManager
+    ? [...allOTs]
+        .map(ot => ({
+          ...ot,
+          daysInShop: Math.floor((now.getTime() - new Date(ot.created_at).getTime()) / 86400000),
+        }))
+        .sort((a, b) => b.daysInShop - a.daysInShop)
+        .slice(0, 10)
+    : []
+
   // ── Alert conditions por rol ─────────────────────────────────────────────
   const alertVencidas  = overdueOTs.length > 0
   const alertBloqueadas = blockedOTs.length > 0
@@ -536,6 +547,64 @@ export default async function DashboardPage() {
           </Link>
         )}
       </div>
+
+      {/* ── VEHÍCULOS EN TALLER (gerentes) ── */}
+      {isManager && vehiclesInShop.length > 0 && (
+        <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
+            <div>
+              <p className="font-semibold text-gray-800">Vehículos en taller</p>
+              <p className="text-xs text-gray-400 mt-0.5">Tiempo de estadía desde recepción</p>
+            </div>
+            <div className="flex gap-2 text-xs">
+              {vehiclesInShop.filter(o => o.daysInShop >= 50).length > 0 && (
+                <span className="bg-red-100 text-red-700 font-semibold px-2 py-0.5 rounded-full">
+                  {vehiclesInShop.filter(o => o.daysInShop >= 50).length} +50 días
+                </span>
+              )}
+              {vehiclesInShop.filter(o => o.daysInShop >= 30 && o.daysInShop < 50).length > 0 && (
+                <span className="bg-amber-100 text-amber-700 font-semibold px-2 py-0.5 rounded-full">
+                  {vehiclesInShop.filter(o => o.daysInShop >= 30 && o.daysInShop < 50).length} +30 días
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <div className="max-h-[320px] overflow-y-auto divide-y divide-gray-50">
+              {vehiclesInShop.map(ot => {
+                const isRed    = ot.daysInShop >= 50
+                const isYellow = ot.daysInShop >= 30 && !isRed
+                return (
+                  <Link key={ot.id} href={`/work-orders/${ot.id}`}
+                    className="flex items-center justify-between px-4 py-3 hover:bg-gray-50 transition-colors">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className={`w-1.5 h-8 rounded-full shrink-0 ${isRed ? 'bg-red-500' : isYellow ? 'bg-amber-400' : 'bg-gray-200'}`} />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-sm font-bold text-gray-800">{ot.number}</span>
+                          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_COLOR[ot.status as WorkOrderStatus]}`}>
+                            {STATUS_LABEL[ot.status as WorkOrderStatus]}
+                          </span>
+                          <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                            isRed ? 'bg-red-100 text-red-700' : isYellow ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'
+                          }`}>
+                            {ot.daysInShop} día{ot.daysInShop !== 1 ? 's' : ''}
+                          </span>
+                        </div>
+                        <p className="text-xs text-gray-500 mt-0.5 truncate">
+                          {ot.vehicle?.plate}{ot.vehicle?.brand ? ` · ${ot.vehicle.brand}` : ''}{ot.vehicle?.model ? ` ${ot.vehicle.model}` : ''}
+                          {ot.customer ? ` — ${ot.customer.first_name} ${ot.customer.last_name}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-xs text-gray-300 shrink-0 ml-3">Ver OT →</span>
+                  </Link>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
