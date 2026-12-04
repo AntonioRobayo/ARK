@@ -83,7 +83,7 @@ export default async function WorkOrderDetailPage({
   const timeline: TimelineEntry[] = [
     ...(statusLog ?? []).map((s: any): TimelineEntry => ({
       ts: s.created_at,
-      label: `Estado: ${STATUS_LABEL[s.to_status] ?? s.to_status}${s.reason ? ` — ${s.reason}` : ''}`,
+      label: `Estado: ${STATUS_LABEL[s.to_status as WorkOrderStatus] ?? s.to_status}${s.reason ? ` — ${s.reason}` : ''}`,
       performer: nameMap[s.changed_by] ?? '—',
       kind: 'status',
     })),
