@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { checkPermission } from '@/lib/permissions'
-import { toggleUserPermission } from './actions'
+import { toggleUserPermission, toggleRolePermission } from './actions'
 import { UserPicker } from './UserPicker'
 
 const MODULE_LABELS: Record<string, string> = {
@@ -146,7 +146,7 @@ export default async function RolesPage({
       <div className="bg-white border border-gray-200 rounded-xl overflow-hidden mb-8">
         <div className="px-5 py-4 border-b border-gray-100">
           <h2 className="font-semibold text-gray-800 text-sm">Matriz de permisos por rol</h2>
-          <p className="text-xs text-gray-400 mt-0.5">Los roles del sistema no pueden eliminarse. Puedes ajustar permisos individualmente por usuario abajo.</p>
+          <p className="text-xs text-gray-400 mt-0.5">Los roles del sistema (🔒) son de solo lectura. Los roles personalizados muestran botones para activar o desactivar permisos directamente.</p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
@@ -156,6 +156,7 @@ export default async function RolesPage({
                 {(roles ?? []).filter(r => ROLE_LABELS[r.name]).map(r => (
                   <th key={r.id} className="px-3 py-2.5 font-semibold text-gray-600 text-center whitespace-nowrap">
                     {ROLE_LABELS[r.name] ?? r.name}
+                    {r.is_system && <span className="ml-1 text-gray-300 text-[10px]">🔒</span>}
                   </th>
                 ))}
               </tr>
@@ -172,15 +173,37 @@ export default async function RolesPage({
                   {(perms ?? []).map(p => (
                     <tr key={p.id} className="border-t border-gray-50 hover:bg-gray-50/50">
                       <td className="px-4 py-2 text-gray-700">{p.description}</td>
-                      {(roles ?? []).filter(r => ROLE_LABELS[r.name]).map(r => (
-                        <td key={r.id} className="px-3 py-2 text-center">
-                          {rolePermSet[r.id]?.has(p.id) ? (
-                            <span className="inline-block w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 text-[10px] leading-4 font-bold">✓</span>
-                          ) : (
-                            <span className="inline-block w-4 h-4 rounded-full bg-gray-100 text-gray-300 text-[10px] leading-4">—</span>
-                          )}
-                        </td>
-                      ))}
+                      {(roles ?? []).filter(r => ROLE_LABELS[r.name]).map(r => {
+                        const hasPermission = rolePermSet[r.id]?.has(p.id) ?? false
+                        return (
+                          <td key={r.id} className="px-3 py-2 text-center">
+                            {r.is_system ? (
+                              hasPermission ? (
+                                <span className="inline-block w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 text-[10px] leading-4 font-bold">✓</span>
+                              ) : (
+                                <span className="inline-block w-4 h-4 rounded-full bg-gray-100 text-gray-300 text-[10px] leading-4">—</span>
+                              )
+                            ) : (
+                              <form action={toggleRolePermission}>
+                                <input type="hidden" name="role_id" value={r.id} />
+                                <input type="hidden" name="permission_id" value={p.id} />
+                                <input type="hidden" name="action" value={hasPermission ? 'revoke' : 'grant'} />
+                                <button
+                                  type="submit"
+                                  title={hasPermission ? 'Quitar permiso' : 'Conceder permiso'}
+                                  className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-[10px] font-bold transition-colors cursor-pointer ${
+                                    hasPermission
+                                      ? 'bg-emerald-100 text-emerald-600 hover:bg-red-100 hover:text-red-500'
+                                      : 'bg-gray-100 text-gray-300 hover:bg-emerald-100 hover:text-emerald-600'
+                                  }`}
+                                >
+                                  {hasPermission ? '✓' : '—'}
+                                </button>
+                              </form>
+                            )}
+                          </td>
+                        )
+                      })}
                     </tr>
                   ))}
                 </>

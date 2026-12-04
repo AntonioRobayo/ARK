@@ -8,6 +8,7 @@ import { MoneyInput } from '@/components/ui/MoneyInput'
 import { getTranslations } from 'next-intl/server'
 import { LocalDateOnly } from '@/components/local-date'
 import { VoidInvoiceButton } from './VoidInvoiceButton'
+import { requirePermission } from '@/lib/require-permission'
 
 const STATUS_CLS: Record<string, string> = {
   draft:          'bg-gray-50 text-gray-500',
@@ -24,6 +25,7 @@ export default async function InvoiceDetailPage({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params
+  await requirePermission('billing.view')
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth/login')
