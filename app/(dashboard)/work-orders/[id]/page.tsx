@@ -7,6 +7,7 @@ import type { WorkOrderStatus } from '@/types/database'
 import { changeStatus, notifyReception } from './actions'
 import { OTGallery } from '@/components/work-orders/OTGallery'
 import { FindingsSection } from '@/components/work-orders/FindingsSection'
+import { CustomerPartsSection } from '@/components/work-orders/CustomerPartsSection'
 
 function fmt(d: string | null | undefined) {
   if (!d) return '—'
@@ -48,15 +49,17 @@ export default async function WorkOrderDetailPage({
   const vehicle    = Array.isArray(ot.vehicle)     ? ot.vehicle[0]    : ot.vehicle as any
   const technician = Array.isArray(ot.technician)  ? ot.technician[0] : ot.technician as any
 
-  const [{ data: findings }, { data: quotations }, { data: assignments }, { data: invoice }, { data: attachments }, { data: tenant }, { data: eventLog }, { data: statusLog }] = await Promise.all([
+  const [{ data: findings }, { data: quotations }, { data: assignments }, { data: invoice }, { data: attachments }, { data: tenant }, { data: eventLog }, { data: statusLog }, { data: customerParts }, { data: custodyItems }] = await Promise.all([
     admin.from('work_order_finding').select('id, description, severity, status, notified_at, customer_responded_at').eq('work_order_id', id).order('created_at'),
-    admin.from('quotation').select('id, status, total, created_at').eq('work_order_id', id).order('created_at', { ascending: false }).limit(3),
+    admin.from('quotation').select('id, number, status, total, quotation_item(description, quantity, unit_price, subtotal)').eq('work_order_id', id).neq('status', 'cancelled').order('created_at', { ascending: false }).limit(3),
     admin.from('ot_assignment').select('id, area_name, technician:technician_id(first_name, last_name), status').eq('work_order_id', id),
     admin.from('invoice').select('id, total, paid_amount, status').eq('work_order_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
     admin.from('work_order_drive_attachment').select('id, section, drive_file_id, drive_thumb_url, original_name, mime_type, size_kb, created_at').eq('work_order_id', id).order('created_at'),
     admin.from('tenants').select('gdrive_enabled, gdrive_root_folder_id').eq('id', ot.tenant_id).single(),
     admin.from('work_order_event_log').select('id, event_type, description, performed_by, created_at').eq('work_order_id', id).order('created_at', { ascending: false }).limit(100),
     admin.from('work_order_status_log').select('id, from_status, to_status, changed_by, reason, created_at').eq('work_order_id', id).order('created_at', { ascending: false }).limit(50),
+    admin.from('work_order_customer_part').select('id, description, quantity, condition, notes, created_at').eq('work_order_id', id).order('created_at', { ascending: true }),
+    admin.from('custody_item').select('id, description, location').eq('work_order_id', id).order('created_at', { ascending: true }),
   ])
 
   // Resolve performer names for timeline
@@ -222,6 +225,32 @@ const driveEnabled = !!(tenant as any)?.gdrive_enabled
         vehiclePlate={vehicle?.plate ?? ''}
       />
 
+      {/* Repuestos del cliente */}
+      <CustomerPartsSection
+        otId={id}
+        tenantId={ot.tenant_id}
+        vehicleId={vehicle?.id ?? ''}
+        parts={(customerParts ?? []) as any[]}
+        attachments={attachments ?? []}
+        driveEnabled={driveEnabled}
+      />
+
+      {/* Objetos en custodia */}
+      {(custodyItems ?? []).length > 0 && (
+        <div className="bg-white border border-gray-200 rounded-xl p-4">
+          <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">Objetos en custodia</p>
+          <div className="space-y-2">
+            {(custodyItems ?? []).map((c: any) => (
+              <div key={c.id} className="flex items-center gap-2.5 p-2 rounded-lg bg-gray-50 border border-gray-100">
+                <span className="text-base shrink-0">📦</span>
+                <span className="text-sm text-gray-700 flex-1">{c.description}</span>
+                {c.location && <span className="text-xs text-gray-400 shrink-0 bg-white border border-gray-200 px-1.5 py-0.5 rounded">{c.location}</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Cotización */}
       <div className="bg-white border border-gray-200 rounded-xl p-5">
         <div className="flex items-center justify-between mb-3">
@@ -234,21 +263,40 @@ const driveEnabled = !!(tenant as any)?.gdrive_enabled
         {(quotations ?? []).length === 0 ? (
           <p className="text-xs text-gray-400 italic">Sin cotizaciones.</p>
         ) : (
-          <div className="space-y-2">
-            {quotations!.map(q => (
-              <div key={q.id} className="flex items-center justify-between text-sm">
-                <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                  q.status === 'approved' ? 'bg-green-100 text-green-700' :
-                  q.status === 'sent' ? 'bg-blue-100 text-blue-700' :
-                  'bg-gray-100 text-gray-600'
-                }`}>
-                  {q.status === 'approved' ? 'Aprobada' : q.status === 'sent' ? 'Enviada' : q.status === 'draft' ? 'Borrador' : q.status}
-                </span>
-                <span className="text-gray-900 font-semibold">
-                  {q.total != null ? `$${Number(q.total).toLocaleString('es-CO')}` : '—'}
-                </span>
-              </div>
-            ))}
+          <div className="space-y-4">
+            {quotations!.map((q: any) => {
+              const items: any[] = Array.isArray(q.quotation_item) ? q.quotation_item : []
+              return (
+                <div key={q.id}>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium text-gray-800 font-mono">{q.number ?? `COT-${q.id.slice(0, 6)}`}</span>
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+                        q.status === 'approved' ? 'bg-green-100 text-green-700' :
+                        q.status === 'sent' ? 'bg-blue-100 text-blue-700' :
+                        'bg-gray-100 text-gray-600'
+                      }`}>
+                        {q.status === 'approved' ? 'Aprobada' : q.status === 'sent' ? 'Enviada' : q.status === 'draft' ? 'Borrador' : q.status}
+                      </span>
+                    </div>
+                    <span className="text-sm font-bold text-gray-900">
+                      {q.total != null ? `$${Number(q.total).toLocaleString('es-CO')}` : '—'}
+                    </span>
+                  </div>
+                  {items.length > 0 && (
+                    <div className="space-y-1">
+                      {items.map((item: any, idx: number) => (
+                        <div key={idx} className="flex items-center justify-between text-xs text-gray-600 py-1 border-t border-gray-50 first:border-t-0">
+                          <span className="flex-1 truncate pr-2">{item.description}</span>
+                          <span className="shrink-0 text-gray-400">×{item.quantity}</span>
+                          <span className="shrink-0 font-medium text-gray-700 ml-3">${(item.subtotal ?? 0).toLocaleString('es-CO')}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </div>
         )}
       </div>
