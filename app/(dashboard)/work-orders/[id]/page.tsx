@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { STATUS_LABEL, STATUS_COLOR, PRIORITY_LABEL, PRIORITY_COLOR, STATUS_TRANSITIONS } from '@/lib/work-order-utils'
 import type { WorkOrderStatus } from '@/types/database'
 import { changeStatus, addFinding, deleteFinding, notifyReception, notifyCustomerFindings } from './actions'
+import { OTGallery } from '@/components/work-orders/OTGallery'
 
 function fmt(d: string | null | undefined) {
   if (!d) return '—'
@@ -54,11 +55,13 @@ export default async function WorkOrderDetailPage({
   const vehicle    = Array.isArray(ot.vehicle)     ? ot.vehicle[0]    : ot.vehicle as any
   const technician = Array.isArray(ot.technician)  ? ot.technician[0] : ot.technician as any
 
-  const [{ data: findings }, { data: quotations }, { data: assignments }, { data: invoice }] = await Promise.all([
+  const [{ data: findings }, { data: quotations }, { data: assignments }, { data: invoice }, { data: attachments }, { data: tenant }] = await Promise.all([
     admin.from('work_order_finding').select('id, description, severity, status, created_at').eq('work_order_id', id).order('created_at'),
     admin.from('quotation').select('id, status, total, created_at').eq('work_order_id', id).order('created_at', { ascending: false }).limit(3),
     admin.from('ot_assignment').select('id, area_name, technician:technician_id(first_name, last_name), status').eq('work_order_id', id),
     admin.from('invoice').select('id, total, paid_amount, status').eq('work_order_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    admin.from('work_order_drive_attachment').select('id, section, drive_file_id, drive_thumb_url, original_name, mime_type, size_kb, created_at').eq('work_order_id', id).order('created_at'),
+    admin.from('tenants').select('gdrive_enabled, gdrive_root_folder_id').eq('id', ot.tenant_id).single(),
   ])
 
   const status = ot.status as WorkOrderStatus
@@ -68,6 +71,7 @@ export default async function WorkOrderDetailPage({
   const priorityClass = PRIORITY_COLOR[ot.priority] ?? 'bg-gray-100 text-gray-600'
 
   const pendingFindings = (findings ?? []).filter(f => f.status === 'pending')
+  const driveEnabled = !!(tenant as any)?.gdrive_enabled
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -290,6 +294,17 @@ export default async function WorkOrderDetailPage({
             ))}
           </div>
         )}
+      </div>
+
+      {/* Fotos y archivos — Google Drive */}
+      <div className="bg-white border border-gray-200 rounded-xl p-5">
+        <h2 className="text-sm font-semibold text-gray-700 mb-3">Fotos y archivos</h2>
+        <OTGallery
+          workOrderId={id}
+          vehicleId={vehicle?.id ?? ''}
+          attachments={attachments ?? []}
+          driveEnabled={driveEnabled}
+        />
       </div>
 
       {/* Facturación / Pago */}
