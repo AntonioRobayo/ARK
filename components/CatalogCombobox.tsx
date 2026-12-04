@@ -75,6 +75,7 @@ export function CatalogCombobox({
         value={inputVal}
         onChange={handleChange}
         onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
         placeholder={placeholder}
         required={required}
         autoComplete="off"

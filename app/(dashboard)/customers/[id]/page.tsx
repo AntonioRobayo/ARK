@@ -39,9 +39,17 @@ export default async function CustomerDetailPage({
 
   return (
     <div className="max-w-2xl">
-      <div className="flex items-center gap-3 mb-6">
-        <Link href="/customers" className="text-gray-400 hover:text-gray-600 text-sm">{t('new.back')}</Link>
-        <h1 className="text-2xl font-bold text-gray-900">{fullName}</h1>
+      <div className="flex items-center justify-between gap-3 mb-6">
+        <div className="flex items-center gap-3">
+          <Link href="/customers" className="text-gray-400 hover:text-gray-600 text-sm">{t('new.back')}</Link>
+          <h1 className="text-2xl font-bold text-gray-900">{fullName}</h1>
+        </div>
+        <Link
+          href={`/vehicles/new?customer_id=${customer.id}`}
+          className="bg-[#FF7316] hover:bg-[#EA580C] text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors whitespace-nowrap"
+        >
+          + Registrar vehículo
+        </Link>
       </div>
 
       {error && (
