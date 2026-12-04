@@ -1,4 +1,4 @@
-import { createClient } from '@/lib/supabase/server'
+﻿import { createPortalClient } from '@/lib/supabase/portal'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
@@ -26,7 +26,7 @@ const CUSTOMER_STAGE: Record<string, { label: string; color: string }> = {
 }
 
 export default async function PortalHomePage() {
-  const supabase = await createClient()
+  const supabase = await createPortalClient()
   const { data: { user } } = await supabase.auth.getUser()
 
   if (!user?.email) redirect('/portal/auth')

@@ -1,12 +1,12 @@
 'use server'
 
-import { createClient } from '@/lib/supabase/server'
+import { createPortalClient } from '@/lib/supabase/portal'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 
 export async function recordCustomerMileage(vehicleId: string, formData: FormData) {
-  const supabase = await createClient()
+  const supabase = await createPortalClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user?.email) redirect('/portal/auth')
 

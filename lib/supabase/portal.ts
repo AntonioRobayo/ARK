@@ -1,7 +1,9 @@
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 
-// Portal uses implicit flow so magic links work from any device (no PKCE code_verifier dependency)
+// Portal uses a dedicated cookie prefix ("sb-portal-*") so its session is
+// isolated from the dashboard session — an admin can be logged in to both
+// simultaneously, and logging out of the portal doesn't affect the dashboard.
 export async function createPortalClient() {
   const cookieStore = await cookies()
 
@@ -9,7 +11,7 @@ export async function createPortalClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
-      auth: { flowType: 'implicit' },
+      cookieOptions: { name: 'sb-portal' },
       cookies: {
         getAll() {
           return cookieStore.getAll()

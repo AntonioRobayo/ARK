@@ -1,6 +1,6 @@
-'use server'
+﻿'use server'
 
-import { createClient } from '@/lib/supabase/server'
+import { createPortalClient } from '@/lib/supabase/portal'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 
@@ -11,7 +11,7 @@ export type PortalAuthState = {
 }
 
 export async function portalLogout() {
-  const supabase = await createClient()
+  const supabase = await createPortalClient()
   await supabase.auth.signOut()
   redirect('/portal/auth')
 }
@@ -60,7 +60,7 @@ export async function portalAuthAction(
     const password = (formData.get('password') as string) || ''
     if (!password) return { step: 'login', email, error: 'Ingresa tu contraseña.' }
 
-    const supabase = await createClient()
+    const supabase = await createPortalClient()
     const { data, error } = await supabase.auth.signInWithPassword({ email, password })
 
     if (error || !data.user) {
@@ -100,7 +100,7 @@ export async function portalAuthAction(
     }
 
     // Sign in immediately after creation
-    const supabase = await createClient()
+    const supabase = await createPortalClient()
     const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
       email,
       password,
@@ -131,7 +131,7 @@ export async function sendPasswordResetLink(
   const email = (formData.get('email') as string)?.trim().toLowerCase()
   if (!email) return { sent: false, error: 'Ingresa tu correo.' }
 
-  const supabase = await createClient()
+  const supabase = await createPortalClient()
   const siteUrl  = process.env.NEXT_PUBLIC_SITE_URL
     ?? (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000')
   const { error } = await supabase.auth.resetPasswordForEmail(email, {

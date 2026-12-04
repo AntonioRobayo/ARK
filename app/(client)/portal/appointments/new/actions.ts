@@ -1,6 +1,6 @@
-'use server'
+﻿'use server'
 
-import { createClient } from '@/lib/supabase/server'
+import { createPortalClient } from '@/lib/supabase/portal'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
@@ -11,7 +11,7 @@ interface CustomerRow {
 }
 
 export async function bookAppointment(formData: FormData) {
-  const supabase = await createClient()
+  const supabase = await createPortalClient()
   const { data: { user } } = await supabase.auth.getUser()
 
   if (!user?.email) {

@@ -1,4 +1,4 @@
-import { createClient } from '@/lib/supabase/server'
+import { createPortalClient } from '@/lib/supabase/portal'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
@@ -50,7 +50,7 @@ export default async function VehicleHistoryPage({
 }) {
   const { id } = await params
 
-  const supabase = await createClient()
+  const supabase = await createPortalClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user?.email) redirect('/portal/auth')
 

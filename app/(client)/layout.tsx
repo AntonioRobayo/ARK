@@ -1,4 +1,4 @@
-import { createClient } from '@/lib/supabase/server'
+﻿import { createPortalClient } from '@/lib/supabase/portal'
 import { portalLogout } from '@/app/(client)/portal/auth/actions'
 
 export const metadata = {
@@ -6,7 +6,7 @@ export const metadata = {
 }
 
 export default async function ClientLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createClient()
+  const supabase = await createPortalClient()
   const { data: { user } } = await supabase.auth.getUser()
 
   const displayName =
