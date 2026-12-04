@@ -1,396 +1,586 @@
+﻿import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
-import { createAdminClient } from '@/lib/supabase/admin'
-import { createClient } from '@/lib/supabase/server'
-import { STATUS_LABEL, STATUS_COLOR, PRIORITY_LABEL, PRIORITY_COLOR, STATUS_TRANSITIONS } from '@/lib/work-order-utils'
+import {
+  STATUS_LABEL, STATUS_COLOR, PRIORITY_LABEL, PRIORITY_COLOR, STATUS_TRANSITIONS,
+} from '@/lib/work-order-utils'
 import type { WorkOrderStatus } from '@/types/database'
-import { changeStatus, notifyReception } from './actions'
+import { LocalDate, LocalDateOnly } from '@/components/local-date'
+import { getTranslations } from 'next-intl/server'
+import { StatusTransitionButtons } from '@/components/work-orders/StatusTransitionButtons'
+import { notifyReception } from './actions'
+import { TimeTracker } from '@/components/work-orders/TimeTracker'
 import { OTGallery } from '@/components/work-orders/OTGallery'
 import { FindingsSection } from '@/components/work-orders/FindingsSection'
 import { CustomerPartsSection } from '@/components/work-orders/CustomerPartsSection'
-
-function fmt(d: string | null | undefined) {
-  if (!d) return '—'
-  return new Date(d).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' })
-}
-
+import { AutoRefreshOnce } from '@/components/work-orders/AutoRefreshOnce'
 
 export default async function WorkOrderDetailPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ error?: string; notified?: string; reception_notified?: string }>
+  searchParams: Promise<{ error?: string; notified?: string; reception_notified?: string; new?: string }>
 }) {
   const { id } = await params
-  const { error, notified, reception_notified } = await searchParams
-
+  const { notified, reception_notified, error: pageError, new: isNew } = await searchParams
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth/login')
 
-  const admin = createAdminClient()
+  const adminClient = createAdminClient()
 
-  const [{ data: ot }, { data: profile }] = await Promise.all([
-    admin.from('work_order').select(`
-      id, number, status, priority, reception_mileage, reception_notes,
-      estimated_delivery_at, created_at, reception_notified_at, tenant_id,
-      customer:customer_id(id, first_name, last_name, phone, email),
-      vehicle:vehicle_id(id, plate, brand, model, year),
-      technician:technician_id(id, first_name, last_name)
-    `).eq('id', id).single(),
-    admin.from('user_profile').select('tenant_id').eq('id', user.id).single(),
+  const [
+    { data: ot },
+    { data: statusLog },
+    { data: quotations },
+    { data: invoices },
+    { data: timeEntries },
+    { data: driveAttachments },
+    { data: findings },
+    { data: auditLog },
+    { data: customerParts },
+    { data: custodyItems },
+  ] = await Promise.all([
+    adminClient
+      .from('work_order')
+      .select(`
+        *,
+        customer:customer_id(id, first_name, last_name, phone, email),
+        vehicle:vehicle_id(id, plate, brand, model, year, engine_cc, color, current_mileage),
+        technician:technician_id(id, first_name, last_name),
+        branch:branch_id(name)
+      `)
+      .eq('id', id)
+      .single(),
+    adminClient
+      .from('work_order_status_log')
+      .select('id, from_status, to_status, reason, created_at')
+      .eq('work_order_id', id)
+      .order('created_at', { ascending: false }),
+    adminClient
+      .from('quotation')
+      .select(`
+        id, number, status, total, subtotal, tax_amount, discount_amount,
+        quotation_item(id, description, quantity, unit_price, subtotal, item_type, tax_rate_snapshot, discount_pct)
+      `)
+      .eq('work_order_id', id)
+      .neq('status', 'cancelled')
+      .order('created_at', { ascending: false }),
+    adminClient
+      .from('invoice')
+      .select('id, number, status, total, paid_amount')
+      .eq('work_order_id', id)
+      .order('created_at', { ascending: false }),
+    adminClient
+      .from('work_order_time_log')
+      .select('id, technician_id, started_at, ended_at, minutes, notes')
+      .eq('work_order_id', id)
+      .order('started_at', { ascending: false }),
+    adminClient
+      .from('work_order_drive_attachment')
+      .select('id, section, drive_file_id, drive_thumb_url, original_name, mime_type, size_kb, created_at')
+      .eq('work_order_id', id)
+      .order('created_at', { ascending: true }),
+    adminClient
+      .from('work_order_finding')
+      .select('id, description, severity, status, notified_at, customer_responded_at')
+      .eq('work_order_id', id)
+      .order('created_at', { ascending: true }),
+    adminClient
+      .from('tenant_audit_log')
+      .select('id, event, created_at, details')
+      .or('event.like.finding.%,event.like.customer_part.%,event.like.custody_item.%')
+      .filter('details->>work_order_id', 'eq', id)
+      .order('created_at', { ascending: false }),
+    adminClient
+      .from('work_order_customer_part')
+      .select('id, description, quantity, condition, notes, created_at')
+      .eq('work_order_id', id)
+      .order('created_at', { ascending: true }),
+    adminClient
+      .from('custody_item')
+      .select('id, description, location')
+      .eq('work_order_id', id)
+      .order('created_at', { ascending: true }),
   ])
 
   if (!ot) notFound()
-  if (ot.tenant_id !== profile?.tenant_id) notFound()
 
-  const customer   = Array.isArray(ot.customer)   ? ot.customer[0]   : ot.customer as any
-  const vehicle    = Array.isArray(ot.vehicle)     ? ot.vehicle[0]    : ot.vehicle as any
-  const technician = Array.isArray(ot.technician)  ? ot.technician[0] : ot.technician as any
+  // Check if Drive is enabled for this tenant
+  const { data: myProfile } = await adminClient.from('user_profile').select('tenant_id').eq('id', user.id).single()
+  let driveEnabled = false
+  if (myProfile?.tenant_id) {
+    const { data: tenantDrive } = await adminClient
+      .from('tenants')
+      .select('gdrive_enabled')
+      .eq('id', myProfile.tenant_id)
+      .single()
+    driveEnabled = tenantDrive?.gdrive_enabled ?? false
+  }
 
-  const [{ data: findings }, { data: quotations }, { data: assignments }, { data: invoice }, { data: attachments }, { data: tenant }, { data: eventLog }, { data: statusLog }, { data: customerParts }, { data: custodyItems }] = await Promise.all([
-    admin.from('work_order_finding').select('id, description, severity, status, notified_at, customer_responded_at').eq('work_order_id', id).order('created_at'),
-    admin.from('quotation').select('id, number, status, total, quotation_item(description, quantity, unit_price, subtotal)').eq('work_order_id', id).neq('status', 'cancelled').order('created_at', { ascending: false }).limit(3),
-    admin.from('ot_assignment').select('id, area_name, technician:technician_id(first_name, last_name), status').eq('work_order_id', id),
-    admin.from('invoice').select('id, total, paid_amount, status').eq('work_order_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
-    admin.from('work_order_drive_attachment').select('id, section, drive_file_id, drive_thumb_url, original_name, mime_type, size_kb, created_at').eq('work_order_id', id).order('created_at'),
-    admin.from('tenants').select('gdrive_enabled, gdrive_root_folder_id').eq('id', ot.tenant_id).single(),
-    admin.from('work_order_event_log').select('id, event_type, description, performed_by, created_at').eq('work_order_id', id).order('created_at', { ascending: false }).limit(100),
-    admin.from('work_order_status_log').select('id, from_status, to_status, changed_by, reason, created_at').eq('work_order_id', id).order('created_at', { ascending: false }).limit(50),
-    admin.from('work_order_customer_part').select('id, description, quantity, condition, notes, created_at').eq('work_order_id', id).order('created_at', { ascending: true }),
-    admin.from('custody_item').select('id, description, location').eq('work_order_id', id).order('created_at', { ascending: true }),
-  ])
+  const t = await getTranslations('workOrders')
+  const transitions = STATUS_TRANSITIONS[ot.status as WorkOrderStatus] ?? []
+  const allQuotations = quotations ?? []
+  // Summary card shows the most recent approved quotation (confirmed work).
+  // If there's also a draft/sent supplement, it's noted separately.
+  const mostRecentApproved = allQuotations.find(q => q.status === 'approved') ?? null
+  const draftOrSentQuotation = allQuotations.find(q => ['draft', 'sent'].includes(q.status)) ?? null
+  const activeQuotation = mostRecentApproved ?? draftOrSentQuotation ?? allQuotations[0] ?? null
 
-  // Resolve performer names for timeline
-  const allPerformerIds = [...new Set([
-    ...(eventLog ?? []).map((e: any) => e.performed_by),
-    ...(statusLog ?? []).map((s: any) => s.changed_by),
-  ].filter(Boolean))]
-  const { data: performers } = allPerformerIds.length
-    ? await admin.from('user_profile').select('id, first_name, last_name').in('id', allPerformerIds)
-    : { data: [] }
-  const nameMap: Record<string, string> = Object.fromEntries(
-    (performers ?? []).map((p: any) => [p.id, [p.first_name, p.last_name].filter(Boolean).join(' ')])
-  )
+  const AUDIT_EVENT_LABEL: Record<string, string> = {
+    'finding.added':                 'Hallazgo registrado',
+    'finding.notified':              'Hallazgos notificados al cliente',
+    'finding.customer_approved':     'Cliente solicitó cotizar',
+    'finding.customer_noted':        'Cliente registró como nota',
+    'customer_part.added':           'Repuesto del cliente registrado',
+    'custody_item.added':            'Objeto en custodia registrado',
+    'quotation.customer_responded':  'Cliente respondió la cotización',
+  }
 
-  // Merge and sort timeline entries newest-first
-  type TimelineEntry = { ts: string; label: string; performer: string; kind: 'status' | 'event' }
-  const timeline: TimelineEntry[] = [
-    ...(statusLog ?? []).map((s: any): TimelineEntry => ({
-      ts: s.created_at,
-      label: `Estado: ${STATUS_LABEL[s.to_status as WorkOrderStatus] ?? s.to_status}${s.reason ? ` — ${s.reason}` : ''}`,
-      performer: nameMap[s.changed_by] ?? '—',
-      kind: 'status',
-    })),
-    ...(eventLog ?? []).map((e: any): TimelineEntry => ({
-      ts: e.created_at,
-      label: e.description,
-      performer: nameMap[e.performed_by] ?? '—',
-      kind: 'event',
-    })),
-  ].sort((a, b) => b.ts.localeCompare(a.ts))
-
-  const status = ot.status as WorkOrderStatus
-  const allowedTransitions = STATUS_TRANSITIONS[status] ?? []
-
-  const statusClass  = STATUS_COLOR[status] ?? 'bg-gray-100 text-gray-600'
-  const priorityClass = PRIORITY_COLOR[ot.priority] ?? 'bg-gray-100 text-gray-600'
-
-const driveEnabled = !!(tenant as any)?.gdrive_enabled
+  const mergedTimeline = [
+    ...(statusLog ?? []).map((e: any) => ({ ...e, _type: 'status' as const })),
+    ...(auditLog ?? []).map((e: any) => ({ ...e, _type: 'audit' as const })),
+  ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+  const totalMinutes = (timeEntries ?? []).reduce((s, e) => s + (e.minutes ?? 0), 0)
+  const items = activeQuotation?.quotation_item ?? []
+  const totalServices = items.reduce((s: number, i: any) => s + (i.subtotal ?? 0), 0)
+  const activeInvoice = (invoices ?? [])[0] ?? null
 
   return (
-    <div className="max-w-3xl space-y-6">
-      {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-gray-400">
-        <Link href="/work-orders" className="hover:text-gray-600">Órdenes de Trabajo</Link>
-        <span>/</span>
-        <span className="text-gray-700 font-medium">OT-{ot.number}</span>
-      </div>
-
-      {/* Alertas */}
-      {error && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
-          {decodeURIComponent(error)}
+    <div className="max-w-5xl">
+      {isNew === '1' && (
+        <>
+          <AutoRefreshOnce delayMs={5000} />
+          <div className="mb-4 p-3.5 bg-blue-50 border border-blue-200 rounded-xl text-sm text-blue-700 flex items-center gap-2">
+            <svg className="w-4 h-4 shrink-0 animate-spin" fill="none" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 100 16v-4l-3 3 3 3v-4a8 8 0 01-8-8z"/>
+            </svg>
+            Las fotos se están procesando en segundo plano. La página se actualizará automáticamente.
+          </div>
+        </>
+      )}
+      {reception_notified === '1' && (
+        <div className="mb-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-700">
+          ✅ Correo de ingreso enviado al cliente. Ahora puede agregar fotos desde la sección de Drive.
         </div>
       )}
       {notified === '1' && (
-        <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
-          Hallazgos notificados al cliente por correo.
+        <div className="mb-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-700">
+          ✅ Email enviado al cliente con los hallazgos. Cuando responda, el estado se actualizará aquí automáticamente.
         </div>
       )}
-      {reception_notified === '1' && (
-        <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
-          Correo de recepción enviado al cliente.
+      {pageError && (
+        <div className="mb-4 p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-700">
+          {pageError === 'no_customer_email' && 'El cliente no tiene correo registrado.'}
+          {pageError === 'no_pending_findings' && 'No hay hallazgos pendientes de notificación.'}
+          {!['no_customer_email', 'no_pending_findings'].includes(pageError) && decodeURIComponent(pageError)}
         </div>
       )}
 
-      {/* Header de la OT */}
-      <div className="bg-white border border-gray-200 rounded-xl p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">OT-{ot.number}</h1>
-            <p className="text-sm text-gray-500 mt-0.5">Creada {fmt(ot.created_at)}</p>
-          </div>
-          <div className="flex flex-wrap gap-2 items-center">
-            <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${statusClass}`}>
-              {STATUS_LABEL[status]}
+      {/* Header */}
+      <div className="flex items-center gap-4 mb-4">
+        <Link href="/work-orders" className="text-gray-400 hover:text-gray-600 text-sm shrink-0">{t('detail.backToOTs')}</Link>
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold text-gray-900 font-mono whitespace-nowrap">{ot.number}</h1>
+            <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${STATUS_COLOR[ot.status as WorkOrderStatus]}`}>
+              {STATUS_LABEL[ot.status as WorkOrderStatus]}
             </span>
-            <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${priorityClass}`}>
-              {PRIORITY_LABEL[ot.priority] ?? ot.priority}
+            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${PRIORITY_COLOR[ot.priority ?? 'normal']}`}>
+              {PRIORITY_LABEL[ot.priority ?? 'normal']}
             </span>
           </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4 text-sm">
-          <div>
-            <p className="text-xs font-medium text-gray-500 mb-0.5">Cliente</p>
-            <Link href={`/customers/${customer?.id}`} className="text-gray-900 hover:underline font-medium">
-              {customer?.first_name} {customer?.last_name}
-            </Link>
-            {customer?.phone && <p className="text-gray-500 text-xs mt-0.5">{customer.phone}</p>}
-          </div>
-          <div>
-            <p className="text-xs font-medium text-gray-500 mb-0.5">Vehículo</p>
-            <Link href={`/vehicles/${vehicle?.id}`} className="text-gray-900 hover:underline font-medium">
-              {vehicle?.plate}
-            </Link>
-            <p className="text-gray-500 text-xs mt-0.5">{[vehicle?.brand, vehicle?.model, vehicle?.year].filter(Boolean).join(' ')}</p>
-          </div>
-          <div>
-            <p className="text-xs font-medium text-gray-500 mb-0.5">Técnico asignado</p>
-            <p className="text-gray-900">{technician ? `${technician.first_name} ${technician.last_name ?? ''}` : '—'}</p>
-          </div>
-          <div>
-            <p className="text-xs font-medium text-gray-500 mb-0.5">Entrega estimada</p>
-            <p className="text-gray-900">{fmt(ot.estimated_delivery_at)}</p>
-          </div>
-          {ot.reception_mileage && (
-            <div>
-              <p className="text-xs font-medium text-gray-500 mb-0.5">Kilometraje recepción</p>
-              <p className="text-gray-900">{Number(ot.reception_mileage).toLocaleString('es-CO')} km</p>
-            </div>
-          )}
-          {ot.reception_notes && (
-            <div className="col-span-2">
-              <p className="text-xs font-medium text-gray-500 mb-0.5">Observaciones de recepción</p>
-              <p className="text-gray-700 text-sm">{ot.reception_notes}</p>
-            </div>
-          )}
-        </div>
-
-        {/* Acciones de email */}
-        <div className="mt-4 flex flex-wrap gap-2 pt-4 border-t border-gray-100">
-          {!ot.reception_notified_at ? (
-            <form action={notifyReception}>
-              <input type="hidden" name="ot_id" value={id} />
-              <button type="submit" className="text-xs px-3 py-1.5 border border-blue-300 text-blue-700 rounded-lg hover:bg-blue-50 transition-colors">
-                Enviar correo de recepción al cliente
-              </button>
-            </form>
-          ) : (
-            <span className="text-xs text-gray-400">Correo de recepción enviado {fmt(ot.reception_notified_at)}</span>
-          )}
+          <p className="text-sm text-gray-400 mt-0.5">
+            {ot.branch?.name} · Creada <LocalDateOnly date={ot.created_at} options={{ day:'2-digit', month:'long', year:'numeric' }} />
+          </p>
         </div>
       </div>
 
-      {/* Cambio de estado */}
-      {allowedTransitions.length > 0 && (
-        <div className="bg-white border border-gray-200 rounded-xl p-5">
-          <h2 className="text-sm font-semibold text-gray-700 mb-3">Cambiar estado</h2>
-          <div className="flex flex-wrap gap-2">
-            {allowedTransitions.map(toStatus => (
-              <form key={toStatus} action={changeStatus}>
-                <input type="hidden" name="ot_id" value={id} />
-                <input type="hidden" name="to_status" value={toStatus} />
-                <button
-                  type="submit"
-                  className="text-xs px-3 py-1.5 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 hover:border-gray-400 transition-colors"
-                >
-                  → {STATUS_LABEL[toStatus]}
-                </button>
-              </form>
-            ))}
-          </div>
-        </div>
-      )}
+      {/* Acciones de estado — bloque contextual */}
+      <StatusTransitionButtons otId={ot.id} currentStatus={ot.status as WorkOrderStatus} transitions={transitions} />
 
-      {/* Diagnóstico / Hallazgos */}
-      <FindingsSection
-        otId={id}
-        findings={findings ?? []}
-        customerEmail={customer?.email}
-        customerName={customer ? `${customer.first_name} ${customer.last_name}` : ''}
-        otNumber={ot.number}
-        vehiclePlate={vehicle?.plate ?? ''}
-      />
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        {/* Columna izquierda (2/3) */}
+        <div className="md:col-span-2 space-y-5">
 
-      {/* Repuestos del cliente */}
-      <CustomerPartsSection
-        otId={id}
-        tenantId={ot.tenant_id}
-        vehicleId={vehicle?.id ?? ''}
-        parts={(customerParts ?? []) as any[]}
-        attachments={attachments ?? []}
-        driveEnabled={driveEnabled}
-      />
-
-      {/* Objetos en custodia */}
-      {(custodyItems ?? []).length > 0 && (
-        <div className="bg-white border border-gray-200 rounded-xl p-4">
-          <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">Objetos en custodia</p>
-          <div className="space-y-2">
-            {(custodyItems ?? []).map((c: any) => (
-              <div key={c.id} className="flex items-center gap-2.5 p-2 rounded-lg bg-gray-50 border border-gray-100">
-                <span className="text-base shrink-0">📦</span>
-                <span className="text-sm text-gray-700 flex-1">{c.description}</span>
-                {c.location && <span className="text-xs text-gray-400 shrink-0 bg-white border border-gray-200 px-1.5 py-0.5 rounded">{c.location}</span>}
+          {/* Info vehículo + cliente */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="bg-white border border-gray-200 rounded-xl p-4">
+              <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">Vehículo</p>
+              <p className="font-mono font-bold text-xl text-gray-900">{ot.vehicle?.plate ?? '—'}</p>
+              <p className="font-medium text-gray-700 mt-0.5">{ot.vehicle?.brand} {ot.vehicle?.model} {ot.vehicle?.year}</p>
+              <div className="mt-3 text-xs text-gray-400 space-y-1">
+                {ot.vehicle?.engine_cc && <p>Motor: {ot.vehicle.engine_cc}cc</p>}
+                {ot.vehicle?.color && <p>Color: {ot.vehicle.color}</p>}
+                {ot.reception_mileage && <p>Km recepción: {ot.reception_mileage.toLocaleString()}</p>}
               </div>
-            ))}
-          </div>
-        </div>
-      )}
+              <Link href={`/vehicles/${ot.vehicle?.id}`} className="text-xs text-slate-500 hover:underline mt-2 inline-block">
+                {t('detail.viewHistory')}
+              </Link>
+            </div>
 
-      {/* Cotización */}
-      <div className="bg-white border border-gray-200 rounded-xl p-5">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-semibold text-gray-700">Cotización</h2>
-          <Link href={`/work-orders/${id}/quotation`}
-            className="text-xs px-3 py-1.5 bg-[#FF7316] text-white rounded-lg hover:bg-[#EA580C] transition-colors">
-            {(quotations ?? []).length > 0 ? 'Ver / editar cotización' : 'Crear cotización'}
-          </Link>
-        </div>
-        {(quotations ?? []).length === 0 ? (
-          <p className="text-xs text-gray-400 italic">Sin cotizaciones.</p>
-        ) : (
-          <div className="space-y-4">
-            {quotations!.map((q: any) => {
-              const items: any[] = Array.isArray(q.quotation_item) ? q.quotation_item : []
-              return (
-                <div key={q.id}>
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-gray-800 font-mono">{q.number ?? `COT-${q.id.slice(0, 6)}`}</span>
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                        q.status === 'approved' ? 'bg-green-100 text-green-700' :
-                        q.status === 'sent' ? 'bg-blue-100 text-blue-700' :
-                        'bg-gray-100 text-gray-600'
-                      }`}>
-                        {q.status === 'approved' ? 'Aprobada' : q.status === 'sent' ? 'Enviada' : q.status === 'draft' ? 'Borrador' : q.status}
-                      </span>
-                    </div>
-                    <span className="text-sm font-bold text-gray-900">
-                      {q.total != null ? `$${Number(q.total).toLocaleString('es-CO')}` : '—'}
+            <div className="bg-white border border-gray-200 rounded-xl p-4">
+              <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">Cliente</p>
+              <p className="font-semibold text-gray-900">{ot.customer?.first_name} {ot.customer?.last_name}</p>
+              {ot.customer?.phone && <p className="text-sm text-gray-500 mt-0.5">{ot.customer.phone}</p>}
+              {ot.customer?.email && <p className="text-xs text-gray-400">{ot.customer.email}</p>}
+              <Link href={`/customers/${ot.customer?.id}`} className="text-xs text-slate-500 hover:underline mt-2 inline-block">
+                {t('detail.viewProfile')}
+              </Link>
+            </div>
+          </div>
+
+          {/* Recepción */}
+          <div className="bg-white border border-gray-200 rounded-xl p-4">
+            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">{t('detail.reception')}</p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-sm">
+              <div>
+                <p className="text-gray-400 text-xs">{t('detail.fuel')}</p>
+                <p className="font-medium text-gray-700 mt-1">{ot.fuel_level ?? '—'}</p>
+              </div>
+              <div>
+                <p className="text-gray-400 text-xs">{t('detail.technician')}</p>
+                <p className="font-medium text-gray-700 mt-1">
+                  {ot.technician ? `${ot.technician.first_name} ${ot.technician.last_name ?? ''}` : t('unassigned')}
+                </p>
+              </div>
+            </div>
+            {ot.reception_notes && (
+              <div className="mt-3 pt-3 border-t border-gray-100">
+                <p className="text-xs text-gray-400">{t('detail.observations')}</p>
+                <p className="text-sm text-gray-700 mt-0.5">{ot.reception_notes}</p>
+              </div>
+            )}
+            {ot.estimated_delivery_at && (
+              <div className="mt-3 pt-3 border-t border-gray-100">
+                <p className="text-xs text-gray-400">{t('detail.estimatedDelivery')}</p>
+                <p className="text-sm font-medium text-gray-700 mt-0.5">
+                  <LocalDate date={ot.estimated_delivery_at} options={{ day:'2-digit', month:'long', hour:'2-digit', minute:'2-digit' }} />
+                </p>
+              </div>
+            )}
+            <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between gap-3">
+              {(ot as any).reception_notified_at ? (
+                <p className="text-xs text-emerald-600 font-medium">
+                  ✅ Cliente notificado · <LocalDate date={(ot as any).reception_notified_at} options={{ day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' }} />
+                </p>
+              ) : ot.customer?.email ? (
+                <form action={notifyReception}>
+                  <input type="hidden" name="ot_id" value={ot.id} />
+                  <button
+                    type="submit"
+                    className="text-xs px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg font-medium transition-colors"
+                  >
+                    Notificar ingreso al cliente →
+                  </button>
+                </form>
+              ) : (
+                <p className="text-xs text-gray-400">Sin email — no se puede notificar</p>
+              )}
+            </div>
+          </div>
+
+          {/* Hallazgos de diagnóstico */}
+
+          {/* Hallazgos de diagnóstico */}
+          <FindingsSection
+            otId={id}
+            findings={findings ?? []}
+            customerEmail={ot.customer?.email}
+            customerName={`${ot.customer?.first_name ?? ''} ${ot.customer?.last_name ?? ''}`.trim()}
+            otNumber={ot.number}
+            vehiclePlate={ot.vehicle?.plate ?? ''}
+          />
+
+          {/* Repuestos del cliente */}
+          <CustomerPartsSection
+            otId={id}
+            tenantId={ot.tenant_id}
+            vehicleId={ot.vehicle_id}
+            parts={(customerParts ?? []) as any[]}
+            attachments={(driveAttachments ?? []) as any[]}
+            driveEnabled={driveEnabled}
+          />
+
+          {/* Cotización / Servicios */}
+          <div className="bg-white border border-gray-200 rounded-xl p-4">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">{t('detail.quotation')}</p>
+                {activeQuotation && (
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {activeQuotation.number} ·{' '}
+                    <span className={`font-medium ${
+                      activeQuotation.status === 'approved' ? 'text-emerald-600' :
+                      activeQuotation.status === 'draft' ? 'text-amber-600' : 'text-gray-500'
+                    }`}>
+                      {activeQuotation.status === 'approved' ? t('detail.approved') :
+                       activeQuotation.status === 'draft' ? t('detail.draft') :
+                       activeQuotation.status === 'sent' ? t('detail.sent') : activeQuotation.status}
                     </span>
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {draftOrSentQuotation && mostRecentApproved && (
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-purple-50 text-purple-600 font-medium">
+                    Suplemento en borrador
+                  </span>
+                )}
+                <Link
+                  href={`/work-orders/${id}/quotation`}
+                  className="text-xs text-slate-600 hover:text-slate-800 font-medium border border-slate-200 px-2.5 py-1 rounded-lg hover:bg-slate-50 transition-colors"
+                >
+                  {activeQuotation ? t('detail.manageQuotation') : t('detail.createQuotation')}
+                </Link>
+              </div>
+            </div>
+
+            {items.length === 0 ? (
+              <p className="text-sm text-gray-400 py-4 text-center">{t('detail.noServices')}</p>
+            ) : (
+              <>
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-xs text-gray-400 border-b border-gray-100">
+                      <th className="text-left pb-2 font-medium">Descripción</th>
+                      <th className="text-left pb-2 font-medium">Tipo</th>
+                      <th className="text-right pb-2 font-medium">Cant.</th>
+                      <th className="text-right pb-2 font-medium">P. Unit.</th>
+                      <th className="text-right pb-2 font-medium">Subtotal</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((item: any) => (
+                      <tr key={item.id} className="border-b border-gray-50">
+                        <td className="py-2 text-gray-700">{item.description}</td>
+                        <td className="py-2">
+                          <span className={`text-xs px-1.5 py-0.5 rounded font-medium ${
+                            item.item_type === 'service' ? 'bg-blue-50 text-blue-600' : 'bg-orange-50 text-orange-600'
+                          }`}>
+                            {item.item_type === 'service' ? t('detail.itemType.service') : t('detail.itemType.part')}
+                          </span>
+                        </td>
+                        <td className="py-2 text-right text-gray-500">{item.quantity}</td>
+                        <td className="py-2 text-right text-gray-500">${(item.unit_price ?? 0).toLocaleString('es-CO')}</td>
+                        <td className="py-2 text-right font-medium text-gray-800">${(item.subtotal ?? 0).toLocaleString('es-CO')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="flex justify-between items-center pt-3 border-t border-gray-100 mt-1">
+                  <div className="text-xs text-gray-400">
+                    {activeQuotation?.tax_amount ? `${t('detail.tax')} $${activeQuotation.tax_amount.toLocaleString('es-CO')}` : ''}
+                    {activeQuotation?.discount_amount ? ` · ${t('detail.discount')} $${activeQuotation.discount_amount.toLocaleString('es-CO')}` : ''}
                   </div>
-                  {items.length > 0 && (
-                    <div className="space-y-1">
-                      {items.map((item: any, idx: number) => (
-                        <div key={idx} className="flex items-center justify-between text-xs text-gray-600 py-1 border-t border-gray-50 first:border-t-0">
-                          <span className="flex-1 truncate pr-2">{item.description}</span>
-                          <span className="shrink-0 text-gray-400">×{item.quantity}</span>
-                          <span className="shrink-0 font-medium text-gray-700 ml-3">${(item.subtotal ?? 0).toLocaleString('es-CO')}</span>
-                        </div>
-                      ))}
-                    </div>
+                  <span className="text-sm font-bold text-gray-900">
+                    {t('detail.total', { amount: (activeQuotation?.total ?? totalServices).toLocaleString('es-CO') })}
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Factura */}
+          {activeInvoice && (
+            <div className="bg-white border border-gray-200 rounded-xl p-4">
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">{t('detail.invoice')}</p>
+                <Link href={`/billing/${activeInvoice.id}`} className="text-xs text-slate-600 hover:underline font-medium">
+                  {t('detail.viewInvoice')}
+                </Link>
+              </div>
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="font-mono font-bold text-gray-800">{activeInvoice.number}</p>
+                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+                    activeInvoice.status === 'paid' ? 'bg-emerald-50 text-emerald-600' :
+                    activeInvoice.status === 'partially_paid' ? 'bg-amber-50 text-amber-600' :
+                    'bg-gray-50 text-gray-500'
+                  }`}>
+                    {activeInvoice.status === 'paid' ? t('detail.paid') :
+                     activeInvoice.status === 'partially_paid' ? t('detail.partiallyPaid') :
+                     activeInvoice.status === 'issued' ? t('detail.issued') : activeInvoice.status}
+                  </span>
+                </div>
+                <div className="text-right">
+                  <p className="font-bold text-gray-800">${(activeInvoice.total ?? 0).toLocaleString('es-CO')}</p>
+                  {activeInvoice.paid_amount > 0 && (
+                    <p className="text-xs text-gray-400">{t('detail.paidAmount', { amount: activeInvoice.paid_amount.toLocaleString('es-CO') })}</p>
                   )}
                 </div>
-              )
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Ruta por taller */}
-      <div className="bg-white border border-gray-200 rounded-xl p-5">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-semibold text-gray-700">Ruta por áreas / Técnicos</h2>
-          <Link href={`/work-orders/${id}/quotation`}
-            className="text-xs text-slate-600 hover:underline">
-            Ver detalle →
-          </Link>
-        </div>
-        {(assignments ?? []).length === 0 ? (
-          <p className="text-xs text-gray-400 italic">Sin asignaciones de área.</p>
-        ) : (
-          <div className="space-y-2">
-            {assignments!.map((a: any) => (
-              <div key={a.id} className="flex items-center justify-between text-sm border border-gray-100 rounded-lg px-3 py-2">
-                <span className="font-medium text-gray-800">{a.area_name}</span>
-                <span className="text-gray-500 text-xs">
-                  {a.technician ? `${a.technician.first_name} ${a.technician.last_name ?? ''}` : 'Sin técnico'}
-                </span>
-                <span className={`text-xs px-2 py-0.5 rounded-full ${a.status === 'completed' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
-                  {a.status === 'completed' ? 'Completado' : a.status === 'in_progress' ? 'En progreso' : 'Pendiente'}
-                </span>
               </div>
-            ))}
+            </div>
+          )}
+
+          {/* Crear factura si hay cotización aprobada y no hay factura */}
+          {activeQuotation?.status === 'approved' && !activeInvoice && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-emerald-800">{t('detail.quoteApproved')}</p>
+                <p className="text-xs text-emerald-600 mt-0.5">{t('detail.canCreateInvoice')}</p>
+              </div>
+              <Link
+                href={`/billing/new?work_order_id=${id}`}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+              >
+                {t('detail.createInvoice')}
+              </Link>
+            </div>
+          )}
+        </div>
+
+        {/* Columna derecha (1/3) — Timeline + acciones */}
+        <div className="space-y-5">
+
+          {/* Acciones rápidas de la OT */}
+          <div className="bg-white border border-gray-200 rounded-xl p-4">
+            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">{t('detail.actions')}</p>
+            <div className="space-y-2">
+              <Link href={`/work-orders/${id}/quotation`}
+                className="flex items-center gap-2 text-sm text-gray-700 hover:text-slate-800 p-2 rounded-lg hover:bg-gray-50 transition-colors">
+                <span>📋</span> {activeQuotation ? t('detail.editQuotation') : 'Crear cotización'}
+              </Link>
+              {activeQuotation?.status === 'approved' && !activeInvoice && (
+                <Link href={`/billing/new?work_order_id=${id}`}
+                  className="flex items-center gap-2 text-sm text-gray-700 hover:text-slate-800 p-2 rounded-lg hover:bg-gray-50 transition-colors">
+                  <span>🧾</span> {t('detail.generateInvoice')}
+                </Link>
+              )}
+              {activeInvoice && activeInvoice.status !== 'paid' && (
+                <Link href={`/billing/${activeInvoice.id}`}
+                  className="flex items-center gap-2 text-sm text-gray-700 hover:text-slate-800 p-2 rounded-lg hover:bg-gray-50 transition-colors">
+                  <span>💳</span> {t('detail.registerPayment')}
+                </Link>
+              )}
+              <Link href={`/appointments/new?customer_id=${ot.customer_id}&vehicle_id=${ot.vehicle_id}`}
+                className="flex items-center gap-2 text-sm text-gray-700 hover:text-slate-800 p-2 rounded-lg hover:bg-gray-50 transition-colors">
+                <span>📅</span> {t('detail.scheduleAppointment')}
+              </Link>
+            </div>
           </div>
-        )}
-      </div>
 
-      {/* Fotos y archivos — Google Drive */}
-      <div className="bg-white border border-gray-200 rounded-xl p-5">
-        <h2 className="text-sm font-semibold text-gray-700 mb-3">Fotos y archivos</h2>
-        <OTGallery
-          workOrderId={id}
-          vehicleId={vehicle?.id ?? ''}
-          attachments={attachments ?? []}
-          driveEnabled={driveEnabled}
-        />
-      </div>
-
-      {/* Bitácora / Timeline */}
-      {timeline.length > 0 && (
-        <div className="bg-white border border-gray-200 rounded-xl p-5">
-          <h2 className="text-sm font-semibold text-gray-700 mb-4">Bitácora</h2>
-          <div className="relative pl-4">
-            <div className="absolute left-0 top-0 bottom-0 w-px bg-gray-100" />
-            <div className="space-y-3">
-              {timeline.map((entry, i) => (
-                <div key={i} className="relative">
-                  <div className={`absolute -left-[17px] top-1 w-2 h-2 rounded-full border-2 border-white ${entry.kind === 'status' ? 'bg-slate-500' : 'bg-orange-400'}`} />
-                  <p className="text-sm text-gray-800 leading-snug">{entry.label}</p>
-                  <p className="text-xs text-gray-400 mt-0.5">
-                    {new Intl.DateTimeFormat('es-CO', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(entry.ts))}
-                    {entry.performer !== '—' && <span className="ml-2">· {entry.performer}</span>}
+          {/* Repuestos del cliente + Objetos en custodia */}
+          {((customerParts ?? []).length > 0 || (custodyItems ?? []).length > 0) && (
+            <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-4">
+              {(customerParts ?? []).length > 0 && (
+                <div>
+                  <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-2">
+                    Repuestos del cliente
+                    <span className="ml-1.5 text-gray-300 font-normal normal-case">{customerParts!.length} pieza{customerParts!.length !== 1 ? 's' : ''}</span>
                   </p>
+                  <div className="space-y-1">
+                    {(customerParts ?? []).map((p: any) => (
+                      <div key={p.id} className="flex items-center gap-2">
+                        <span className={`text-xs font-medium px-1.5 py-0.5 rounded border shrink-0 ${
+                          p.condition === 'new'     ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                          p.condition === 'used'    ? 'bg-amber-50 text-amber-700 border-amber-200' :
+                          'bg-red-50 text-red-700 border-red-200'
+                        }`}>
+                          {p.condition === 'new' ? 'Nuevo' : p.condition === 'used' ? 'Usado' : 'Dañado'}
+                        </span>
+                        <span className="text-sm text-gray-700 flex-1 truncate">{p.description}</span>
+                        {p.quantity > 1 && <span className="text-xs text-gray-400 shrink-0">× {p.quantity}</span>}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              ))}
+              )}
+              {(custodyItems ?? []).length > 0 && (
+                <div>
+                  <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-2">Objetos en custodia</p>
+                  <div className="space-y-1">
+                    {(custodyItems ?? []).map((c: any) => (
+                      <div key={c.id} className="flex items-center gap-2">
+                        <span className="text-base shrink-0">📦</span>
+                        <span className="text-sm text-gray-700 flex-1">{c.description}</span>
+                        {c.location && <span className="text-xs text-gray-400 shrink-0">{c.location}</span>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-        </div>
-      )}
+          )}
 
-      {/* Facturación / Pago */}
-      <div className="bg-white border border-gray-200 rounded-xl p-5">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-semibold text-gray-700">Facturación y Pago</h2>
-          <Link href={invoice ? `/billing/${invoice.id}` : `/billing/new?work_order_id=${id}`}
-            className="text-xs px-3 py-1.5 bg-slate-700 text-white rounded-lg hover:bg-slate-800 transition-colors">
-            {invoice ? 'Ver factura' : 'Crear factura / Registrar pago'}
-          </Link>
-        </div>
-        {invoice ? (
-          <div className="text-sm space-y-1">
-            <div className="flex justify-between">
-              <span className="text-gray-500">Total</span>
-              <span className="font-semibold">${Number(invoice.total).toLocaleString('es-CO')}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-gray-500">Pagado</span>
-              <span className="font-semibold text-green-700">${Number(invoice.paid_amount ?? 0).toLocaleString('es-CO')}</span>
-            </div>
-            {Number(invoice.total) - Number(invoice.paid_amount ?? 0) > 0 && (
-              <div className="flex justify-between">
-                <span className="text-gray-500">Saldo</span>
-                <span className="font-semibold text-red-600">${(Number(invoice.total) - Number(invoice.paid_amount ?? 0)).toLocaleString('es-CO')}</span>
+          {/* Tiempo registrado */}
+          <div className="bg-white border border-gray-200 rounded-xl p-4">
+            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">{t('time.title')}</p>
+            <TimeTracker
+              otId={id}
+              currentUserId={user.id}
+              timeEntries={timeEntries ?? []}
+              totalMinutes={totalMinutes}
+            />
+          </div>
+
+          {/* Fotos / Drive */}
+          <div className="bg-white border border-gray-200 rounded-xl p-4">
+            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">Fotos</p>
+            <OTGallery
+              workOrderId={id}
+              vehicleId={ot.vehicle_id}
+              attachments={(driveAttachments ?? []) as any[]}
+              driveEnabled={driveEnabled}
+            />
+          </div>
+
+          {/* Timeline */}
+          <div className="bg-white border border-gray-200 rounded-xl p-4">
+            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-4">{t('detail.statusHistory')}</p>
+
+            {mergedTimeline.length === 0 ? (
+              <p className="text-xs text-gray-400">{t('detail.noHistory')}</p>
+            ) : (
+              <div className="space-y-3">
+                {mergedTimeline.map((entry: any, i: number) => (
+                  <div key={entry.id} className="flex gap-3">
+                    <div className="flex flex-col items-center">
+                      <div className={`w-2.5 h-2.5 rounded-full mt-0.5 shrink-0 ${
+                        i === 0
+                          ? entry._type === 'audit' ? 'bg-blue-500' : 'bg-slate-700'
+                          : entry._type === 'audit' ? 'bg-blue-200' : 'bg-gray-300'
+                      }`} />
+                      {i < mergedTimeline.length - 1 && <div className="w-px flex-1 bg-gray-100 mt-1" />}
+                    </div>
+                    <div className="pb-3 min-w-0">
+                      <p className="text-xs font-medium text-gray-700">
+                        {entry._type === 'audit'
+                          ? (AUDIT_EVENT_LABEL[entry.event] ?? entry.event)
+                          : (STATUS_LABEL[entry.to_status as WorkOrderStatus] ?? entry.to_status)}
+                      </p>
+                      {entry._type === 'audit' && entry.event === 'finding.notified' && entry.details?.count && (
+                        <p className="text-xs text-gray-400 mt-0.5">{entry.details.count} hallazgo{entry.details.count !== 1 ? 's' : ''} enviado{entry.details.count !== 1 ? 's' : ''} por email</p>
+                      )}
+                      {entry._type === 'audit' && (entry.event === 'finding.added' || entry.event === 'customer_part.added') && entry.details?.description && (
+                        <p className="text-xs text-gray-400 mt-0.5 truncate">{entry.details.description}</p>
+                      )}
+                      {entry._type === 'audit' && (entry.event === 'finding.customer_approved' || entry.event === 'finding.customer_noted') && entry.details?.description && (
+                        <p className="text-xs text-gray-400 mt-0.5 truncate">{entry.details.description}</p>
+                      )}
+                      {entry._type === 'audit' && entry.event === 'quotation.customer_responded' && (
+                        <p className="text-xs text-gray-400 mt-0.5">
+                          {entry.details?.items_approved > 0 && `${entry.details.items_approved} aprobado${entry.details.items_approved > 1 ? 's' : ''}`}
+                          {entry.details?.items_approved > 0 && entry.details?.items_rejected > 0 && ' · '}
+                          {entry.details?.items_rejected > 0 && `${entry.details.items_rejected} rechazado${entry.details.items_rejected > 1 ? 's' : ''}`}
+                        </p>
+                      )}
+                      {entry._type === 'status' && entry.reason && (
+                        <p className="text-xs text-gray-400 mt-0.5 truncate">{entry.reason}</p>
+                      )}
+                      <p className="text-xs text-gray-300 mt-0.5">
+                        <LocalDate date={entry.created_at} options={{ day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' }} />
+                      </p>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>
-        ) : (
-          <p className="text-xs text-gray-400 italic">Sin factura creada.</p>
-        )}
+        </div>
       </div>
     </div>
   )
