@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { getTranslations } from 'next-intl/server'
+import { getCatalog } from '@/lib/catalog'
 
 export default async function VehiclesPage({
   searchParams,
@@ -29,8 +30,12 @@ export default async function VehiclesPage({
     vehicleQuery = vehicleQuery.or(`plate.ilike.%${q}%,brand.ilike.%${q}%,model.ilike.%${q}%`)
   }
 
-  const { data: vehicles } = await vehicleQuery.limit(200)
-  const t = await getTranslations('vehicles')
+  const [{ data: vehicles }, vehicleTypes, t] = await Promise.all([
+    vehicleQuery.limit(200),
+    getCatalog('vehicle_type'),
+    getTranslations('vehicles'),
+  ])
+  const vehicleTypeMap = Object.fromEntries((vehicleTypes ?? []).map(o => [o.value, o.label]))
 
   return (
     <div>
@@ -83,7 +88,7 @@ export default async function VehiclesPage({
                   </td>
                   <td className="px-4 py-3">
                     <div className="font-medium text-gray-800">{v.brand} {v.model}</div>
-                    <div className="text-xs text-gray-400">{v.year} · {v.vehicle_type}</div>
+                    <div className="text-xs text-gray-400">{v.year} · {vehicleTypeMap[v.vehicle_type] ?? v.vehicle_type}</div>
                   </td>
                   <td className="px-4 py-3">
                     {v.customer ? (

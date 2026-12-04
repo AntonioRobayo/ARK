@@ -32,6 +32,9 @@ export function VehicleBrandModelFields({
         .map(o => ({ value: o.label, label: o.label }))
     : []
 
+  // When the brand changes from its initial value, reset the model field
+  const modelDefault = selectedBrand === defaultBrand ? defaultModel : ''
+
   return (
     <>
       <div>
@@ -51,7 +54,7 @@ export function VehicleBrandModelFields({
           key={selectedBrand}
           name="model"
           options={filteredModels}
-          defaultValue={defaultModel}
+          defaultValue={modelDefault}
           placeholder={selectedBrand ? 'CB190R' : '—'}
           required={required}
           allowCustom
