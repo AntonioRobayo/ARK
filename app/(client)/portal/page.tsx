@@ -41,11 +41,11 @@ export default async function PortalHomePage() {
     .eq('app_user_id', user.id)
     .is('deleted_at', null)
 
-  if (!customers || customers.length === 0) {
+  if ((!customers || customers.length === 0) && user.email) {
     const { data: byEmail } = await adminClient
       .from('customer')
       .select('id, first_name, last_name, tenant_id')
-      .eq('email', user.email!)
+      .eq('email', user.email)
       .is('deleted_at', null)
     customers = byEmail
   }

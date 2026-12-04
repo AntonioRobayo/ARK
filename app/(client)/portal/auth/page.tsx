@@ -1,7 +1,7 @@
 'use client'
 
-import { useActionState, useTransition } from 'react'
-import { portalAuthAction, type PortalAuthState } from './actions'
+import { useActionState } from 'react'
+import { portalAuthAction, sendPasswordResetLink, type PortalAuthState } from './actions'
 
 const initialState: PortalAuthState = { step: 'email', email: '', error: null }
 
@@ -252,8 +252,6 @@ function SignupStep({
 }
 
 // ─── Forgot password inline form ──────────────────────────────────────────────
-
-import { sendPasswordResetLink } from './actions'
 
 function ForgotPasswordLink({ email }: { email: string }) {
   const [state, formAction, isPending] = useActionState(sendPasswordResetLink, {

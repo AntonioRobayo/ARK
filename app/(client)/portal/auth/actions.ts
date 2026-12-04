@@ -32,8 +32,8 @@ export async function portalAuthAction(
     }
 
     const admin = createAdminClient()
-    const { data } = await admin.auth.admin.listUsers({ page: 1, perPage: 1, filter: email })
-    const userExists = data?.users?.some(u => u.email === email) ?? false
+    const { data: { users } } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 })
+    const userExists = (users ?? []).some(u => u.email === email)
 
     return { step: userExists ? 'login' : 'signup', email, error: null }
   }
@@ -115,7 +115,8 @@ export async function sendPasswordResetLink(
   if (!email) return { sent: false, error: 'Ingresa tu correo.' }
 
   const supabase = await createClient()
-  const siteUrl  = process.env.NEXT_PUBLIC_SITE_URL ?? ''
+  const siteUrl  = process.env.NEXT_PUBLIC_SITE_URL
+    ?? (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000')
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
     redirectTo: `${siteUrl}/auth/callback?next=/portal/reset-password`,
   })
