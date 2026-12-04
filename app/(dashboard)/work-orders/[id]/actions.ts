@@ -120,8 +120,8 @@ export async function changeStatus(formData: FormData) {
             condition: p.condition, notes: p.notes,
           })),
           photos: (photos ?? []).map(p => ({ thumbUrl: p.drive_thumb_url, name: p.original_name })),
-          totalAmount:  invoice?.total ?? 0,
-          paidAmount:   invoice?.paid_amount ?? 0,
+          totalAmount: invoice?.total ?? (quotation?.quotation_item ?? []).reduce((s: number, i: any) => s + (i.subtotal ?? 0), 0),
+          paidAmount:  invoice?.paid_amount ?? 0,
         })
       } catch { /* email failure should not block status change */ }
     })()
