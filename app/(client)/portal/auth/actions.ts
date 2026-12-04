@@ -1,5 +1,6 @@
 'use server'
 
+import { createPortalClient } from '@/lib/supabase/portal'
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { getSiteUrl } from '@/lib/siteUrl'
@@ -20,7 +21,7 @@ export async function sendMagicLink(
     return { sent: false, error: 'Ingresa un correo válido.' }
   }
 
-  const supabase = await createClient()
+  const supabase = await createPortalClient()
 
   const siteUrl = getSiteUrl()
   const { error } = await supabase.auth.signInWithOtp({
