@@ -154,6 +154,15 @@ export default async function QuotationPage({
                 </button>
               </form>
             )}
+            {['approved', 'rejected', 'expired'].includes(quotation.status) && (
+              <form action={upsertQuotation}>
+                <input type="hidden" name="work_order_id" value={id} />
+                <input type="hidden" name="tenant_id" value={ot.tenant_id} />
+                <button type="submit" className="text-xs px-3 py-1.5 bg-[#FF7316] hover:bg-[#EA580C] text-white font-medium rounded-lg transition-colors">
+                  + Nueva cotización
+                </button>
+              </form>
+            )}
           </div>
         )}
       </div>
