@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getSiteUrl } from '@/lib/siteUrl'
 
 export async function GET(req: NextRequest) {
-  const base   = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? ''
+  const base   = getSiteUrl()
   const token  = req.nextUrl.searchParams.get('token')
   const action = req.nextUrl.searchParams.get('action')
 

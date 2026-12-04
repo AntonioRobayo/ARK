@@ -1,4 +1,5 @@
 import { Resend } from 'resend'
+import { getSiteUrl } from './siteUrl'
 
 const FROM = () =>
   `"${process.env.EMAIL_FROM_NAME ?? 'ARK Workshop'}" <${process.env.EMAIL_FROM_EMAIL ?? 'noreply@devassetsconsulting.com'}>`
@@ -547,7 +548,7 @@ export async function sendOtOpenedEmail({
     </p>
 
     ${(() => {
-      const base = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? ''
+      const base = getSiteUrl()
       return base ? `
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto 8px;">
       <tr>
@@ -738,7 +739,7 @@ export async function sendSoatAlertEmail({
 }) {
   const isExpired = daysLeft <= 0
   const fmtDate = new Date(expiryDate).toLocaleDateString('es-CO', { day: '2-digit', month: 'long', year: 'numeric' })
-  const portalUrl = `${process.env.NEXT_PUBLIC_SITE_URL ?? ''}/portal`
+  const portalUrl = `${getSiteUrl()}/portal`
 
   const body = `
     <p style="margin:0 0 18px;font-size:15px;color:#4B5563;line-height:1.7;">
@@ -779,7 +780,7 @@ export async function sendTecnoAlertEmail({
 }) {
   const isExpired = daysLeft <= 0
   const fmtDate = new Date(expiryDate).toLocaleDateString('es-CO', { day: '2-digit', month: 'long', year: 'numeric' })
-  const portalUrl = `${process.env.NEXT_PUBLIC_SITE_URL ?? ''}/portal`
+  const portalUrl = `${getSiteUrl()}/portal`
 
   const body = `
     <p style="margin:0 0 18px;font-size:15px;color:#4B5563;line-height:1.7;">

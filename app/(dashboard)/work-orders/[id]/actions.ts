@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { STATUS_TRANSITIONS } from '@/lib/work-order-utils'
 import type { WorkOrderStatus } from '@/types/database'
+import { getSiteUrl } from '@/lib/siteUrl'
 
 export async function changeStatus(formData: FormData) {
   const supabase = await createClient()
@@ -437,7 +438,7 @@ export async function notifyCustomerFindings(formData: FormData) {
 
   // Generate one shared response token for this notification batch
   const token = crypto.randomUUID()
-  const base = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? ''
+  const base = getSiteUrl()
 
   const [{ error: updateError }, { data: tenant }] = await Promise.all([
     admin.from('work_order_finding')

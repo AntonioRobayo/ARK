@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { checkPermission } from '@/lib/permissions'
+import { getSiteUrl } from '@/lib/siteUrl'
 
 export async function upsertQuotation(formData: FormData) {
   const supabase = await createClient()
@@ -263,7 +264,7 @@ export async function changeQuotationStatus(formData: FormData) {
 
         const { data: tenant } = await adminClient.from('tenants').select('name, settings').eq('id', wo.tenant_id).single()
         const tenantSettings = (tenant?.settings ?? {}) as Record<string, string>
-        const base = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? ''
+        const base = getSiteUrl()
 
         const { sendQuotationEmail } = await import('@/lib/email')
         await sendQuotationEmail({

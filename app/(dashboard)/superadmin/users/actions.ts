@@ -3,12 +3,13 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { sendPasswordResetEmail } from '@/lib/email'
+import { getSiteUrl } from '@/lib/siteUrl'
 
 export async function sendRecoveryLink(formData: FormData) {
   const adminClient = createAdminClient()
   const email = formData.get('email') as string
 
-  const callbackUrl = `${process.env.NEXT_PUBLIC_APP_URL}/auth/recovery`
+  const callbackUrl = `${getSiteUrl()}/auth/recovery`
 
   const { data, error } = await adminClient.auth.admin.generateLink({
     type: 'recovery',

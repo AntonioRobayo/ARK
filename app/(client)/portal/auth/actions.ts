@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
+import { getSiteUrl } from '@/lib/siteUrl'
 
 export async function portalLogout() {
   const supabase = await createClient()
@@ -21,7 +22,7 @@ export async function sendMagicLink(
 
   const supabase = await createClient()
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? ''
+  const siteUrl = getSiteUrl()
   const { error } = await supabase.auth.signInWithOtp({
     email,
     options: {

@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { sendPasswordResetEmail } from '@/lib/email'
+import { getSiteUrl } from '@/lib/siteUrl'
 
 async function logEvent(tenantId: string, event: string, details?: object) {
   try {
@@ -100,7 +101,7 @@ export async function resetUserPassword(formData: FormData) {
   const email    = formData.get('email') as string
   const tenantId = formData.get('tenant_id') as string
 
-  const callbackUrl = `${process.env.NEXT_PUBLIC_APP_URL}/auth/recovery`
+  const callbackUrl = `${getSiteUrl()}/auth/recovery`
 
   const { data, error } = await adminClient.auth.admin.generateLink({
     type: 'recovery',
@@ -206,7 +207,7 @@ export async function inviteAdmin(formData: FormData) {
   const onboardingUrl = `/onboarding?tenant_id=${tenantId}`
   const passwordNext  = `/auth/update-password?next=${encodeURIComponent(onboardingUrl)}`
   const { error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(email, {
-    redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback?next=${encodeURIComponent(passwordNext)}`,
+    redirectTo: `${getSiteUrl()}/auth/callback?next=${encodeURIComponent(passwordNext)}`,
     data: { tenant_id: tenantId, role },
   })
 
@@ -238,7 +239,7 @@ export async function resendInvite(formData: FormData) {
   const onboardingUrl = `/onboarding?tenant_id=${tenantId}`
   const passwordNext  = `/auth/update-password?next=${encodeURIComponent(onboardingUrl)}`
   const { error } = await adminClient.auth.admin.inviteUserByEmail(email, {
-    redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback?next=${encodeURIComponent(passwordNext)}`,
+    redirectTo: `${getSiteUrl()}/auth/callback?next=${encodeURIComponent(passwordNext)}`,
     data: { tenant_id: tenantId, role: 'admin' },
   })
 

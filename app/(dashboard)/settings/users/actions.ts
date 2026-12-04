@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { checkPermission } from '@/lib/permissions'
+import { getSiteUrl } from '@/lib/siteUrl'
 
 export async function inviteUser(formData: FormData) {
   const supabase = await createClient()
@@ -57,7 +58,7 @@ export async function inviteUser(formData: FormData) {
   }
 
   const { error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(email, {
-    redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/confirm`,
+    redirectTo: `${getSiteUrl()}/auth/confirm`,
     data: {
       tenant_id: myProfile.tenant_id,
       role: role || null,
@@ -115,7 +116,7 @@ export async function resendInvite(formData: FormData) {
   await adminClient.auth.admin.deleteUser(targetUserId)
 
   const { error } = await adminClient.auth.admin.inviteUserByEmail(email, {
-    redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/confirm`,
+    redirectTo: `${getSiteUrl()}/auth/confirm`,
     data: { tenant_id: tenantId, role: role || null },
   })
 

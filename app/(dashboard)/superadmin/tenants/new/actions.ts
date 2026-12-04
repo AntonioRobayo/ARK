@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
+import { getSiteUrl } from '@/lib/siteUrl'
 
 function toSlug(text: string) {
   return text
@@ -68,7 +69,7 @@ export async function createTenantAndInvite(formData: FormData) {
   // redirectTo must go through /auth/callback so the PKCE code is exchanged before reaching /onboarding
   const onboardingNext = encodeURIComponent(`/onboarding?tenant_id=${tenantId}`)
   const { error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(adminEmail, {
-    redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback?next=${onboardingNext}`,
+    redirectTo: `${getSiteUrl()}/auth/callback?next=${onboardingNext}`,
     data: { tenant_id: tenantId, role: adminRole, ...(adminFirstName ? { first_name: adminFirstName } : {}) },
   })
 
