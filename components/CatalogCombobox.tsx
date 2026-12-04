@@ -12,6 +12,7 @@ interface Props {
   required?: boolean
   className?: string
   allowCustom?: boolean
+  onChange?: (value: string) => void
 }
 
 export function CatalogCombobox({
@@ -22,6 +23,7 @@ export function CatalogCombobox({
   required,
   className,
   allowCustom = true,
+  onChange,
 }: Props) {
   const defaultLabel = options.find(o => o.value === defaultValue)?.label ?? defaultValue
   const [inputVal, setInputVal] = useState(defaultLabel)
@@ -41,6 +43,7 @@ export function CatalogCombobox({
   function select(opt: Option) {
     setInputVal(opt.label)
     setHiddenVal(opt.value)
+    onChange?.(opt.value)
     setOpen(false)
   }
 
@@ -48,7 +51,9 @@ export function CatalogCombobox({
     const v = e.target.value
     setInputVal(v)
     const match = options.find(o => o.label.toLowerCase() === v.toLowerCase())
-    setHiddenVal(match ? match.value : (allowCustom ? v : ''))
+    const newVal = match ? match.value : (allowCustom ? v : '')
+    setHiddenVal(newVal)
+    onChange?.(newVal)
     setOpen(true)
   }
 

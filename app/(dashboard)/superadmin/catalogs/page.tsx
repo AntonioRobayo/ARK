@@ -11,6 +11,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   document_type: 'Tipos de documento',
   inventory_item_type: 'Tipos de ítem (inventario)',
   vehicle_brand: 'Marcas de vehículo',
+  vehicle_model: 'Modelos de vehículo',
 }
 
 export default async function CatalogsPage({ searchParams }: { searchParams: SearchParams }) {

@@ -4,6 +4,7 @@ import { createVehicle } from './actions'
 import { getTranslations } from 'next-intl/server'
 import { getCatalog } from '@/lib/catalog'
 import { CatalogCombobox } from '@/components/CatalogCombobox'
+import { VehicleBrandModelFields } from '@/components/VehicleBrandModelFields'
 
 export default async function NewVehiclePage({
   searchParams,
@@ -25,10 +26,11 @@ export default async function NewVehiclePage({
 
   const t = await getTranslations('vehicles')
 
-  const [vehicleTypes, fuelTypes, vehicleBrands] = await Promise.all([
+  const [vehicleTypes, fuelTypes, vehicleBrands, vehicleModels] = await Promise.all([
     getCatalog('vehicle_type'),
     getCatalog('fuel_type'),
     getCatalog('vehicle_brand'),
+    getCatalog('vehicle_model'),
   ])
 
   return (
@@ -72,21 +74,11 @@ export default async function NewVehiclePage({
         </div>
 
         <div className="grid grid-cols-3 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.brand')}</label>
-            <CatalogCombobox
-              name="brand"
-              options={vehicleBrands}
-              placeholder="Honda"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.model')}</label>
-            <input name="model" type="text" required
-              className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
-              placeholder="CB190R" />
-          </div>
+          <VehicleBrandModelFields
+            brandOptions={vehicleBrands}
+            modelOptions={vehicleModels}
+            required
+          />
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.year')}</label>
             <input name="year" type="number" min="1990" max={new Date().getFullYear() + 1}
