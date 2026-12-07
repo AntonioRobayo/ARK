@@ -5,8 +5,7 @@ import Link from 'next/link'
 import { LocalDate } from '@/components/local-date'
 import { OpenSessionButton, AddMovementButton, CloseSessionButton } from './CajaActions'
 import type { PaymentMethod, CashBreakdown } from './CajaActions'
-
-const CAJA_ROLES = ['owner', 'admin', 'shop_manager', 'receptionist']
+import { checkPermission } from '@/lib/permissions'
 
 function formatCOP(cents: number) {
   return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(cents / 100)
@@ -30,7 +29,7 @@ export default async function CajaPage() {
 
   if (!profile?.tenant_id) redirect('/dashboard')
 
-  const canOperate = CAJA_ROLES.includes(profile.role ?? '')
+  const canOperate = await checkPermission('billing.view')
   const tenantId = profile.tenant_id
 
   const [

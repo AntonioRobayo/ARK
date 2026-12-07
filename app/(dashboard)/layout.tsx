@@ -7,6 +7,8 @@ import { LocaleSync } from '@/components/locale-sync'
 import { LicenseBlockedScreen } from '@/components/license-blocked'
 import { AdBanner } from '@/components/ad-banner'
 import { CookieBanner } from '@/components/CookieBanner'
+import { getEffectivePermissions } from '@/lib/permissions'
+import { NAV_REQUIRED_PERM } from '@/lib/nav-permissions'
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient()
@@ -55,6 +57,15 @@ export default async function DashboardLayout({ children }: { children: React.Re
     }
   }
 
+  // Effective permissions → visible nav hrefs (respects per-user overrides)
+  let visibleHrefs: string[] | null = null
+  if (!profile?.is_platform_admin && profile?.tenant_id) {
+    const effectivePerms = await getEffectivePermissions()
+    visibleHrefs = Object.entries(NAV_REQUIRED_PERM)
+      .filter(([, perm]) => perm === null || effectivePerms.has(perm))
+      .map(([href]) => href)
+  }
+
   // Active assignment count for mechanics/technical_leads (badge in nav)
   let activeAssignmentCount = 0
   const ASSIGNMENT_BADGE_ROLES = ['mechanic', 'technical_lead', 'shop_manager']
@@ -101,6 +112,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         locale={cookieLocale}
         tenantName={tenantName}
         assignmentCount={activeAssignmentCount}
+        visibleHrefs={visibleHrefs}
         sidebarAd={!profile?.is_platform_admin ? <AdBanner placementSlug="sidebar_square" /> : null}
       />
 
