@@ -5,8 +5,7 @@ export default async function PlantillasPage() {
   const supabase = await createClient()
 
   const { data: templates } = await (supabase as any)
-    .schema('crm')
-    .from('message_templates')
+    .from('crm_message_templates')
     .select('id, name, body, created_at')
     .order('name')
 

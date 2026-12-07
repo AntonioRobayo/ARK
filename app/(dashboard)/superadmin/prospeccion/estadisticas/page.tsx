@@ -14,14 +14,12 @@ export default async function EstadisticasPage() {
   const supabase = await createClient()
 
   const { data: funnel } = await (supabase as any)
-    .schema('crm')
-    .from('v_funnel')
+    .from('crm_v_funnel')
     .select('*')
     .single() as { data: Funnel | null }
 
   const { data: rawCounts } = await (supabase as any)
-    .schema('crm')
-    .from('prospects')
+    .from('crm_prospects')
     .select('status')
 
   const countsByStatus: Record<string, number> = {}

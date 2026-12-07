@@ -6,8 +6,7 @@ export default async function NoContactarPage() {
   const supabase = await createClient()
 
   const { data: dnc } = await (supabase as any)
-    .schema('crm')
-    .from('do_not_contact')
+    .from('crm_do_not_contact')
     .select('id, phone, reason, created_at')
     .order('created_at', { ascending: false })
 

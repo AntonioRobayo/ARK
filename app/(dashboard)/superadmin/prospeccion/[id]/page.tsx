@@ -42,8 +42,7 @@ export default async function ProspectoDetailPage({
   const supabase = await createClient()
 
   const { data: prospect } = await (supabase as any)
-    .schema('crm')
-    .from('prospects')
+    .from('crm_prospects')
     .select('*')
     .eq('id', id)
     .single()
@@ -51,15 +50,13 @@ export default async function ProspectoDetailPage({
   if (!prospect) notFound()
 
   const { data: events } = await (supabase as any)
-    .schema('crm')
-    .from('prospect_events')
+    .from('crm_prospect_events')
     .select('id, event, note, from_status, to_status, created_at')
     .eq('prospect_id', id)
     .order('created_at', { ascending: false })
 
   const { data: templates } = await (supabase as any)
-    .schema('crm')
-    .from('message_templates')
+    .from('crm_message_templates')
     .select('id, name, body')
     .order('name')
 

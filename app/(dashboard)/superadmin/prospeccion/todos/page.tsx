@@ -44,8 +44,7 @@ export default async function TodosPage({
 
   const supabase = await createClient()
   let query = (supabase as any)
-    .schema('crm')
-    .from('prospects')
+    .from('crm_prospects')
     .select('id, business_name, contact_name, phone, city, state, segment, status, next_contact, created_at', { count: 'exact' })
     .order('created_at', { ascending: false })
     .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1)
