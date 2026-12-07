@@ -16,12 +16,126 @@ const VALID_SEGMENTS = new Set([
   'restaurante', 'gastrobar_bar', 'hotel', 'campestre_eventos',
 ])
 
-// POST: bulk import prospects OR create/update a template
+const SEGMENT_MAP: Record<string, string> = {
+  'restaurante': 'restaurante',
+  'gastrobar / bar': 'gastrobar_bar',
+  'gastrobar_bar': 'gastrobar_bar',
+  'hotel': 'hotel',
+  'restaurante campestre / eventos': 'campestre_eventos',
+  'campestre_eventos': 'campestre_eventos',
+  'campestre': 'campestre_eventos',
+}
+
+// ─── CSV parser (sin dependencias externas) ───────────────────────────────────
+function splitCSVLine(line: string): string[] {
+  const fields: string[] = []
+  let current = ''
+  let inQuotes = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') { current += '"'; i++ }
+      else inQuotes = !inQuotes
+    } else if (ch === ',' && !inQuotes) {
+      fields.push(current.trim())
+      current = ''
+    } else {
+      current += ch
+    }
+  }
+  fields.push(current.trim())
+  return fields
+}
+
+function parseCSV(text: string): Record<string, string>[] {
+  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter(l => l.trim())
+  if (lines.length < 2) return []
+  const headers = splitCSVLine(lines[0]).map(h => h.toLowerCase().replace(/\s+/g, '_'))
+  return lines.slice(1).map(line => {
+    const values = splitCSVLine(line)
+    return Object.fromEntries(headers.map((h, i) => [h, values[i] ?? '']))
+  }).filter(row => Object.values(row).some(v => v.trim()))
+}
+
+function normalizeSegment(raw: string | undefined): string | null {
+  if (!raw) return null
+  const key = raw.toLowerCase().trim()
+  return SEGMENT_MAP[key] ?? (VALID_SEGMENTS.has(key) ? key : null)
+}
+
+function pick(row: Record<string, string>, ...keys: string[]): string {
+  for (const k of keys) { if (row[k]?.trim()) return row[k].trim() }
+  return ''
+}
+
+// ─── POST: importar CSV (FormData) O JSON (bulk/template) ────────────────────
 export async function POST(req: NextRequest) {
   const supabase = await createClient()
   const user = await requireSuperAdmin(supabase)
   if (!user) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
+  const contentType = req.headers.get('content-type') ?? ''
+
+  // ── Importación CSV desde FormData ──────────────────────────────────────────
+  if (contentType.includes('multipart/form-data')) {
+    const form = await req.formData()
+    const file = form.get('file') as File | null
+    if (!file) return NextResponse.json({ error: 'No file provided' }, { status: 400 })
+
+    const batchLabel = (form.get('batch') as string | null) ?? new Date().toISOString().slice(0, 10)
+    const text = await file.text()
+    const rows = parseCSV(text)
+
+    if (rows.length === 0) {
+      return NextResponse.json({ error: 'El archivo está vacío o no tiene datos válidos' }, { status: 400 })
+    }
+
+    const stats = { total: rows.length, inserted: 0, updated: 0, skipped_dup: 0, dnc: 0, errors: 0, firstError: '' }
+    const BATCH = 50
+
+    for (let i = 0; i < rows.length; i += BATCH) {
+      const chunk = rows.slice(i, i + BATCH)
+      const results = await Promise.allSettled(
+        chunk.map(row => {
+          const phone = pick(row, 'telefono', 'telefono_e164', 'phone', 'phone_e164', 'teléfono')
+          return (supabase as any).rpc('import_prospect', {
+            p_business_name: pick(row, 'nombre', 'name', 'negocio', 'business_name', 'nombre_negocio'),
+            p_contact_name:  pick(row, 'contacto', 'contact_name', 'nombre_contacto') || null,
+            p_phone:         phone || null,
+            p_city:          pick(row, 'municipio', 'ciudad', 'city', 'municipio_localidad') || null,
+            p_state:         pick(row, 'departamento', 'state', 'zona', 'region') || null,
+            p_segment:       normalizeSegment(pick(row, 'segmento', 'segment')),
+            p_notes:         pick(row, 'notas', 'notes') || null,
+            p_source:        pick(row, 'fuente', 'source') || 'csv',
+            p_import_batch:  batchLabel,
+          }, { schema: 'crm' })
+        })
+      )
+
+      for (const r of results) {
+        if (r.status === 'rejected') {
+          stats.errors++
+          if (!stats.firstError) stats.firstError = String(r.reason)
+        } else {
+          const { data, error } = r.value as any
+          if (error) {
+            stats.errors++
+            if (!stats.firstError) stats.firstError = error.message
+          } else {
+            const action = data as string
+            if (action === 'inserted') stats.inserted++
+            else if (action === 'updated') stats.updated++
+            else if (action === 'skipped_dup') stats.skipped_dup++
+            else if (action === 'dnc') stats.dnc++
+          }
+        }
+      }
+    }
+
+    return NextResponse.json(stats)
+  }
+
+  // ── JSON: template create o bulk insert ─────────────────────────────────────
   const body = await req.json()
 
   // Template creation: { template: { name, body } }
@@ -39,7 +153,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true })
   }
 
-  // Bulk import: array of prospect objects
+  // Bulk JSON import: array of prospect objects
   if (!Array.isArray(body)) {
     return NextResponse.json({ error: 'Expected an array of prospects' }, { status: 400 })
   }
@@ -72,7 +186,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ ok: true, imported: records.length })
 }
 
-// PATCH: update a template
+// ─── PATCH: actualizar template ───────────────────────────────────────────────
 export async function PATCH(req: NextRequest) {
   const supabase = await createClient()
   const user = await requireSuperAdmin(supabase)
@@ -96,7 +210,7 @@ export async function PATCH(req: NextRequest) {
   return NextResponse.json({ ok: true })
 }
 
-// DELETE: delete a template
+// ─── DELETE: eliminar template ────────────────────────────────────────────────
 export async function DELETE(req: NextRequest) {
   const supabase = await createClient()
   const user = await requireSuperAdmin(supabase)

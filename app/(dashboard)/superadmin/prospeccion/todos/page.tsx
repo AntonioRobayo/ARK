@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import NewProspectModal from './_new-prospect-modal'
+import CsvImportButton from './_csv-import-button'
 
 const STATUS_LABEL: Record<string, string> = {
   nuevo: 'Nuevo',
@@ -89,6 +90,7 @@ export default async function TodosPage({
               Filtrar
             </button>
           </form>
+          <CsvImportButton />
           <NewProspectModal open={isNew === '1'} />
         </div>
       </div>
