@@ -931,7 +931,8 @@
       "catalogs": "Catálogos",
       "settings": "Configuración",
       "announcements": "Comunicados",
-      "ads": "Publicidad"
+      "ads": "Publicidad",
+      "prospeccion": "Prospección"
     },
     "dashboard": {
       "kpiActive": "Talleres activos",

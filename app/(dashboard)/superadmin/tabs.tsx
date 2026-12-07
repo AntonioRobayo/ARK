@@ -16,6 +16,7 @@ export function SuperAdminTabs() {
     { href: '/superadmin/ads',            label: t('tabs.ads') },
     { href: '/superadmin/announcements',  label: t('tabs.announcements') },
     { href: '/superadmin/settings',       label: t('tabs.settings') },
+    { href: '/superadmin/prospeccion',   label: t('tabs.prospeccion') },
   ]
 
   return (
