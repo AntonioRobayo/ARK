@@ -121,7 +121,7 @@ export async function POST(req: NextRequest) {
         chunk.map(row => {
           const rawPhone = pick(row, 'telefono', 'telefono_e164', 'phone', 'phone_e164')
           const phone = normalizePhone(rawPhone)
-          return (supabase as any).schema('crm').rpc('import_prospect', {
+          return supabase.rpc('crm_import_prospect' as any, {
             p_business_name: pick(row, 'nombre', 'name', 'negocio', 'business_name', 'nombre_negocio'),
             p_contact_name:  pick(row, 'contacto', 'contact_name', 'nombre_contacto') || null,
             p_phone:         phone || null,

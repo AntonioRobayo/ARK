@@ -20,12 +20,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'prospectId and outcome required' }, { status: 400 })
   }
 
-  const { error } = await (supabase as any).rpc('rpc_log_outcome', {
+  const { error } = await supabase.rpc('crm_rpc_log_outcome' as any, {
     p_prospect_id: prospectId,
     p_outcome:     outcome,
     p_note:        note ?? null,
     p_next_date:   nextDate ?? null,
-  }, { schema: 'crm' })
+  })
 
   if (error) {
     console.error('[crm/outcome]', error)
