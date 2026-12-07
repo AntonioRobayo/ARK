@@ -153,7 +153,7 @@ SELECT
   p.assigned_to,
   p.next_contact,
   p.notes,
-  up.full_name AS assigned_name
+  TRIM(COALESCE(up.first_name, '') || ' ' || COALESCE(up.last_name, '')) AS assigned_name
 FROM crm.prospects p
 LEFT JOIN public.user_profile up ON up.id = p.assigned_to
 WHERE p.status NOT IN ('cliente','no_interesado','cerrado_sin_respuesta','no_contactar')
