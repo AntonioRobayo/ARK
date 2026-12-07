@@ -12,22 +12,32 @@ async function requireSuperAdmin(supabase: Awaited<ReturnType<typeof createClien
   return profile?.is_platform_admin ? user : null
 }
 
-const VALID_SEGMENTS = new Set([
-  'restaurante', 'gastrobar_bar', 'hotel', 'campestre_eventos',
-])
+const VALID_SEGMENTS = new Set(['autos', 'motos', 'bicicletas', 'otros'])
 
 const SEGMENT_MAP: Record<string, string> = {
-  'restaurante': 'restaurante',
-  'gastrobar / bar': 'gastrobar_bar',
-  'gastrobar_bar': 'gastrobar_bar',
-  'hotel': 'hotel',
-  'restaurante campestre / eventos': 'campestre_eventos',
-  'campestre_eventos': 'campestre_eventos',
-  'campestre': 'campestre_eventos',
+  'autos':       'autos',
+  'auto':        'autos',
+  'carro':       'autos',
+  'carros':      'autos',
+  'automovil':   'autos',
+  'automóvil':   'autos',
+  'motos':       'motos',
+  'moto':        'motos',
+  'motocicleta': 'motos',
+  'bicicletas':  'bicicletas',
+  'bicicleta':   'bicicletas',
+  'bici':        'bicicletas',
+  'otros':       'otros',
 }
 
 // ─── CSV parser (sin dependencias externas) ───────────────────────────────────
-function splitCSVLine(line: string): string[] {
+function detectDelimiter(firstLine: string): string {
+  const semicolons = (firstLine.match(/;/g) ?? []).length
+  const commas = (firstLine.match(/,/g) ?? []).length
+  return semicolons >= commas ? ';' : ','
+}
+
+function splitCSVLine(line: string, delimiter: string): string[] {
   const fields: string[] = []
   let current = ''
   let inQuotes = false
@@ -36,7 +46,7 @@ function splitCSVLine(line: string): string[] {
     if (ch === '"') {
       if (inQuotes && line[i + 1] === '"') { current += '"'; i++ }
       else inQuotes = !inQuotes
-    } else if (ch === ',' && !inQuotes) {
+    } else if (ch === delimiter && !inQuotes) {
       fields.push(current.trim())
       current = ''
     } else {
@@ -50,9 +60,15 @@ function splitCSVLine(line: string): string[] {
 function parseCSV(text: string): Record<string, string>[] {
   const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter(l => l.trim())
   if (lines.length < 2) return []
-  const headers = splitCSVLine(lines[0]).map(h => h.toLowerCase().replace(/\s+/g, '_'))
+  const delimiter = detectDelimiter(lines[0])
+  const headers = splitCSVLine(lines[0], delimiter).map(h =>
+    h.toLowerCase()
+      .normalize('NFD').replace(/[̀-ͯ]/g, '') // quitar tildes
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '')
+  )
   return lines.slice(1).map(line => {
-    const values = splitCSVLine(line)
+    const values = splitCSVLine(line, delimiter)
     return Object.fromEntries(headers.map((h, i) => [h, values[i] ?? '']))
   }).filter(row => Object.values(row).some(v => v.trim()))
 }
@@ -60,7 +76,13 @@ function parseCSV(text: string): Record<string, string>[] {
 function normalizeSegment(raw: string | undefined): string | null {
   if (!raw) return null
   const key = raw.toLowerCase().trim()
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
   return SEGMENT_MAP[key] ?? (VALID_SEGMENTS.has(key) ? key : null)
+}
+
+function normalizePhone(raw: string | undefined): string {
+  if (!raw) return ''
+  return raw.replace(/\s+/g, '').trim()
 }
 
 function pick(row: Record<string, string>, ...keys: string[]): string {
@@ -97,16 +119,18 @@ export async function POST(req: NextRequest) {
       const chunk = rows.slice(i, i + BATCH)
       const results = await Promise.allSettled(
         chunk.map(row => {
-          const phone = pick(row, 'telefono', 'telefono_e164', 'phone', 'phone_e164', 'teléfono')
+          const rawPhone = pick(row, 'telefono', 'telefono_e164', 'phone', 'phone_e164')
+          const phone = normalizePhone(rawPhone)
           return (supabase as any).rpc('import_prospect', {
             p_business_name: pick(row, 'nombre', 'name', 'negocio', 'business_name', 'nombre_negocio'),
             p_contact_name:  pick(row, 'contacto', 'contact_name', 'nombre_contacto') || null,
             p_phone:         phone || null,
-            p_city:          pick(row, 'municipio', 'ciudad', 'city', 'municipio_localidad') || null,
-            p_state:         pick(row, 'departamento', 'state', 'zona', 'region') || null,
-            p_segment:       normalizeSegment(pick(row, 'segmento', 'segment')),
+            p_city:          pick(row, 'municipio_localidad', 'municipio', 'ciudad', 'city') || null,
+            p_state:         pick(row, 'zona', 'departamento', 'state', 'region') || null,
+            p_segment:       normalizeSegment(pick(row, 'tipo', 'segmento', 'segment')),
+            p_address:       pick(row, 'direccion', 'address') || null,
             p_notes:         pick(row, 'notas', 'notes') || null,
-            p_source:        pick(row, 'fuente', 'source') || 'csv',
+            p_source:        pick(row, 'origen', 'fuente', 'source') || 'csv',
             p_import_batch:  batchLabel,
           }, { schema: 'crm' })
         })
