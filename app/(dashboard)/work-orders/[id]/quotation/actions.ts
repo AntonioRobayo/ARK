@@ -68,6 +68,8 @@ export async function addQuotationItem(formData: FormData) {
   const currentTotal  = Number(formData.get('current_total') ?? 0)
   const inventoryItemId = (formData.get('inventory_item_id') as string) || null
 
+  if (unitPrice <= 0 || quantity <= 0) return
+
   const subtotalBeforeDiscount = quantity * unitPrice
   const discountAmount = subtotalBeforeDiscount * (discountPct / 100)
   const subtotalAfterDiscount = subtotalBeforeDiscount - discountAmount

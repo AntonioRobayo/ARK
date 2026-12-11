@@ -5,6 +5,7 @@ import {
   getServiceAccountToken, getOtSectionFolder,
   uploadFileToDrive, driveThumbnailUrl,
 } from '@/lib/google-drive'
+import { validateDriveUpload } from '@/lib/file-validation'
 
 export async function POST(req: NextRequest) {
   const supabase = await createClient()
@@ -27,6 +28,9 @@ export async function POST(req: NextRequest) {
   const section = (formData.get('section') as string) || 'trabajo'
 
   if (!file) return NextResponse.json({ error: 'No file' }, { status: 400 })
+
+  const fileError = await validateDriveUpload(file)
+  if (fileError) return NextResponse.json({ error: fileError }, { status: 400 })
 
   const admin = createAdminClient()
 

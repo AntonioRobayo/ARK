@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
+import { validateImageUpload } from '@/lib/file-validation'
 
 export async function POST(req: NextRequest) {
   // Only superadmins can upload ad images
@@ -19,6 +20,9 @@ export async function POST(req: NextRequest) {
   const file = formData.get('file') as File | null
   if (!file || file.size === 0) return NextResponse.json({ error: 'No file provided' }, { status: 400 })
   if (file.size > 2 * 1024 * 1024) return NextResponse.json({ error: 'File exceeds 2 MB' }, { status: 400 })
+
+  const mimeError = await validateImageUpload(file)
+  if (mimeError) return NextResponse.json({ error: mimeError }, { status: 400 })
 
   const ext = file.name.split('.').pop()?.toLowerCase() ?? 'jpg'
   const slug = file.name

@@ -4,8 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
-
-const CAJA_ROLES = ['owner', 'admin', 'shop_manager', 'receptionist']
+import { checkPermission } from '@/lib/permissions'
 
 // Default payment methods seeded on first use
 const DEFAULT_PAYMENT_METHODS = [
@@ -60,7 +59,7 @@ function isCashType(type: string | null | undefined): boolean {
 
 export async function seedDefaultPaymentMethods() {
   const { user, profile, adminClient } = await getAuthedProfile()
-  if (!CAJA_ROLES.includes(profile.role ?? '')) return
+  if (!await checkPermission('billing.view')) return
 
   const { count } = await adminClient
     .from('payment_method')
@@ -79,7 +78,7 @@ export async function seedDefaultPaymentMethods() {
 
 export async function openCashSession(formData: FormData) {
   const { user, profile, adminClient } = await getAuthedProfile()
-  if (!CAJA_ROLES.includes(profile.role ?? '')) return
+  if (!await checkPermission('billing.view')) return
 
   const registerId = formData.get('register_id') as string
   const openingAmount = Math.round(parseFloat((formData.get('opening_amount') as string) ?? '0') * 100)
@@ -145,7 +144,7 @@ export async function openCashSession(formData: FormData) {
 
 export async function closeCashSession(formData: FormData) {
   const { user, profile, adminClient } = await getAuthedProfile()
-  if (!CAJA_ROLES.includes(profile.role ?? '')) return
+  if (!await checkPermission('billing.view')) return
 
   const sessionId = formData.get('session_id') as string
   const closingCounted = Math.round(parseFloat((formData.get('closing_counted') as string) ?? '0') * 100)
@@ -245,7 +244,7 @@ export async function closeCashSession(formData: FormData) {
 
 export async function addCashMovement(formData: FormData) {
   const { user, profile, adminClient } = await getAuthedProfile()
-  if (!CAJA_ROLES.includes(profile.role ?? '')) return
+  if (!await checkPermission('billing.view')) return
 
   const sessionId = formData.get('session_id') as string
   const movementType = formData.get('movement_type') as 'income' | 'withdrawal'

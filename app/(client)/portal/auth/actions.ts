@@ -3,6 +3,7 @@
 import { createPortalClient } from '@/lib/supabase/portal'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
+import { rateLimit } from '@/lib/rate-limit'
 
 export type PortalAuthState = {
   step: 'email' | 'login' | 'signup'
@@ -24,6 +25,10 @@ export async function portalAuthAction(
 ): Promise<PortalAuthState> {
   const step  = (formData.get('step') as string) || 'email'
   const email = (formData.get('email') as string)?.trim().toLowerCase() || ''
+
+  if (!await rateLimit(`portal:${email}`, 15, 15 * 60 * 1000)) {
+    return { step, email, error: 'Demasiados intentos. Espera 15 minutos.' }
+  }
 
   // ── Step A: check whether the user already has a Supabase account ──────────
   if (step === 'email') {

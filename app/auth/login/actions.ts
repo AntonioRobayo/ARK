@@ -2,11 +2,18 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { randomUUID } from 'crypto'
+import { rateLimit } from '@/lib/rate-limit'
 
 export async function login(formData: FormData) {
+  const headerStore = await headers()
+  const ip = headerStore.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
+  if (!await rateLimit(`login:${ip}`, 10, 15 * 60 * 1000)) {
+    redirect('/auth/login?error=' + encodeURIComponent('Demasiados intentos. Espera 15 minutos.'))
+  }
+
   const supabase = await createClient()
 
   const { data, error } = await supabase.auth.signInWithPassword({

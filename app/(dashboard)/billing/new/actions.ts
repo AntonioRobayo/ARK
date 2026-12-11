@@ -22,6 +22,7 @@ export async function createInvoice(formData: FormData) {
     .from('quotation')
     .select('*, quotation_item(*)')
     .eq('id', quotationId)
+    .eq('tenant_id', profile.tenant_id)
     .single()
 
   if (!quotation) {
