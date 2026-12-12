@@ -61,9 +61,77 @@ export default async function TallerPage() {
       .eq('status', 'pending'),
   ])
 
+  // Buscar assignments de ot_assignment para las fases con técnico asignado
+  const phaseWorkOrderIds = (rawPhases ?? [])
+    .filter((p: any) => p.assigned_to_id)
+    .map((p: any) => {
+      const wo = Array.isArray(p.work_order) ? p.work_order[0] : p.work_order
+      return wo?.id as string | undefined
+    })
+    .filter(Boolean) as string[]
+
+  // phaseId → { assignmentId, openSession, totalMinutes }
+  const phaseSessionMap: Record<string, { assignmentId: string | null; openSession: any; totalMinutes: number }> = {}
+
+  if (phaseWorkOrderIds.length > 0) {
+    const { data: phaseAssignments } = await adminClient
+      .from('ot_assignment')
+      .select('id, status, work_order_id, area_id, technician_id')
+      .eq('tenant_id', tenantId)
+      .in('work_order_id', phaseWorkOrderIds)
+      .neq('status', 'done')
+
+    // Indexar por clave compuesta
+    const assignmentByKey: Record<string, string> = {}
+    for (const a of phaseAssignments ?? []) {
+      const key = `${a.work_order_id}:${a.area_id}:${a.technician_id}`
+      assignmentByKey[key] = a.id
+    }
+
+    for (const p of rawPhases ?? []) {
+      if (!p.assigned_to_id) continue
+      const wo = Array.isArray(p.work_order) ? p.work_order[0] : p.work_order
+      const key = `${wo?.id}:${p.area_id}:${p.assigned_to_id}`
+      phaseSessionMap[p.id] = { assignmentId: assignmentByKey[key] ?? null, openSession: null, totalMinutes: 0 }
+    }
+
+    const matchedIds = Object.values(assignmentByKey)
+    if (matchedIds.length > 0) {
+      const [{ data: openSessions }, { data: closedSessions }] = await Promise.all([
+        adminClient.from('ot_work_session')
+          .select('id, ot_assignment_id, started_at, ended_at, duration_minutes')
+          .in('ot_assignment_id', matchedIds)
+          .eq('tenant_id', tenantId)
+          .is('ended_at', null),
+        adminClient.from('ot_work_session')
+          .select('ot_assignment_id, duration_minutes')
+          .in('ot_assignment_id', matchedIds)
+          .eq('tenant_id', tenantId)
+          .not('ended_at', 'is', null),
+      ])
+
+      const openByAssignment: Record<string, any> = {}
+      for (const s of openSessions ?? []) openByAssignment[s.ot_assignment_id] = s
+
+      const totalByAssignment: Record<string, number> = {}
+      for (const s of closedSessions ?? []) {
+        totalByAssignment[s.ot_assignment_id] = (totalByAssignment[s.ot_assignment_id] ?? 0) + (s.duration_minutes ?? 0)
+      }
+
+      for (const phaseId of Object.keys(phaseSessionMap)) {
+        const { assignmentId } = phaseSessionMap[phaseId]
+        if (assignmentId) {
+          phaseSessionMap[phaseId].openSession = openByAssignment[assignmentId] ?? null
+          phaseSessionMap[phaseId].totalMinutes = totalByAssignment[assignmentId] ?? 0
+        }
+      }
+    }
+  }
+
   // Normalizar work_order_area_phase al shape que espera TallerBoardClient
   const activeRoutes = (rawPhases ?? []).map((p: any) => {
     const wo = Array.isArray(p.work_order) ? p.work_order[0] ?? null : p.work_order
+    const sess = phaseSessionMap[p.id]
     return {
       id: p.id,
       area_id: p.area_id,
@@ -72,9 +140,11 @@ export default async function TallerPage() {
       started_at: p.started_at,
       notes: null,
       work_order: wo,
-      // assigned_to_id directo (no pasa por ot_assignment)
       _assigned_to_id: p.assigned_to_id,
       _assigned_to: Array.isArray(p.assigned_to) ? p.assigned_to[0] ?? null : p.assigned_to,
+      _assignment_id: sess?.assignmentId ?? null,
+      _open_session: sess?.openSession ?? null,
+      _total_minutes: sess?.totalMinutes ?? 0,
     }
   })
 

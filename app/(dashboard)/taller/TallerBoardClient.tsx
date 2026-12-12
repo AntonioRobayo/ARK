@@ -1,8 +1,9 @@
 'use client'
 
-import { useTransition, useState } from 'react'
+import { useTransition, useState, useEffect } from 'react'
 import Link from 'next/link'
 import { updatePhaseStatus } from '../work-orders/[id]/area-route-actions'
+import { startPhaseWorkSession, pauseWorkSession } from './work-session-actions'
 
 type Area = { id: string; name: string; color: string; sort_order: number }
 type WorkOrder = {
@@ -11,6 +12,13 @@ type WorkOrder = {
   status: string
   vehicle: { plate: string; brand: string; model: string } | null
   customer: { first_name: string; last_name: string } | null
+}
+type WorkSession = {
+  id: string
+  ot_assignment_id: string
+  started_at: string
+  ended_at: string | null
+  duration_minutes: number | null
 }
 type ActiveRoute = {
   id: string
@@ -22,6 +30,9 @@ type ActiveRoute = {
   work_order: WorkOrder | null
   _assigned_to_id?: string | null
   _assigned_to?: { id: string; first_name: string; last_name: string } | null
+  _assignment_id?: string | null
+  _open_session?: WorkSession | null
+  _total_minutes?: number
 }
 type Assignment = {
   id: string
@@ -53,6 +64,41 @@ interface Props {
 }
 
 const ADMIN_ROLES = ['owner', 'admin', 'shop_manager', 'technical_lead']
+
+function formatMinutes(minutes: number): string {
+  if (minutes < 60) return `${minutes}m`
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+}
+
+const SESSION_ERROR_MESSAGES: Record<string, string> = {
+  'Session already active': 'Ya hay una sesión activa',
+  'Assignment already done': 'Esta asignación ya fue completada',
+  'Unauthorized': 'Sin permiso para esta acción',
+  'No technician assigned': 'Sin técnico asignado',
+  'Phase not found': 'Fase no encontrada',
+}
+function getErrorMsg(code: string) { return SESSION_ERROR_MESSAGES[code] ?? 'Error, intenta de nuevo' }
+
+function LiveTimer({ startedAt }: { startedAt: string }) {
+  const [elapsed, setElapsed] = useState(
+    Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000)
+  )
+  useEffect(() => {
+    const id = setInterval(() => setElapsed(s => s + 1), 1000)
+    return () => clearInterval(id)
+  }, [startedAt])
+  const totalMin = Math.floor(elapsed / 60)
+  const secs = elapsed % 60
+  const display = totalMin < 60
+    ? `${totalMin}m ${secs.toString().padStart(2, '0')}s`
+    : `${Math.floor(totalMin / 60)}h ${totalMin % 60}m`
+  return (
+    <div className="flex items-center gap-1 text-xs text-amber-600 font-mono whitespace-nowrap">
+      <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+      {display}
+    </div>
+  )
+}
 
 function CompleteModal({
   route, areaName, onClose,
@@ -109,6 +155,93 @@ function CompleteModal({
   )
 }
 
+function TechnicianSessionRow({
+  phaseId, assignedTo, openSession, totalMinutes, canControl, isBlocked,
+}: {
+  phaseId: string
+  assignedTo: { id: string; first_name: string; last_name: string }
+  openSession: WorkSession | null
+  totalMinutes: number
+  canControl: boolean
+  isBlocked: boolean
+}) {
+  const [isPending, startTransition] = useTransition()
+  const [error, setError] = useState<string | null>(null)
+  const [didStart, setDidStart] = useState(false)
+
+  function handleStart() {
+    setError(null)
+    startTransition(async () => {
+      const result = await startPhaseWorkSession(phaseId)
+      if (result?.error) setError(getErrorMsg(result.error))
+      else { setDidStart(true); setTimeout(() => setDidStart(false), 2000) }
+    })
+  }
+
+  function handlePause() {
+    if (!openSession) return
+    setError(null)
+    startTransition(async () => {
+      const result = await pauseWorkSession(openSession.id)
+      if (result?.error) setError(getErrorMsg(result.error))
+    })
+  }
+
+  return (
+    <div className="mt-2 rounded-lg bg-gray-50 border border-gray-100 px-3 py-2">
+      <div className="flex items-center justify-between gap-2 mb-1.5">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="w-5 h-5 rounded-full bg-slate-200 flex items-center justify-center text-xs text-slate-600 font-semibold shrink-0">
+            {assignedTo.first_name[0]}{assignedTo.last_name[0]}
+          </span>
+          <span className="text-sm font-medium text-gray-800 truncate">
+            {assignedTo.first_name} {assignedTo.last_name}
+          </span>
+        </div>
+        {totalMinutes > 0 && (
+          <span className="text-xs text-gray-400 shrink-0">
+            Total: {formatMinutes(totalMinutes)}
+          </span>
+        )}
+      </div>
+
+      <div className="flex items-center gap-2 flex-wrap">
+        {openSession
+          ? <LiveTimer startedAt={openSession.started_at} />
+          : <span className="text-xs text-gray-400">Sin sesión activa</span>
+        }
+
+        {canControl && !isBlocked && (
+          <div className="ml-auto shrink-0">
+            {openSession ? (
+              <button
+                disabled={isPending}
+                onClick={handlePause}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 min-w-[90px] justify-center bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white rounded-lg transition-colors active:scale-95"
+              >
+                {isPending ? 'Pausando...' : '⏸ Pausar'}
+              </button>
+            ) : (
+              <button
+                disabled={isPending}
+                onClick={handleStart}
+                className={`inline-flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 min-w-[90px] justify-center rounded-lg transition-colors active:scale-95 disabled:opacity-50
+                  ${didStart ? 'bg-emerald-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white'}`}
+              >
+                {isPending ? 'Iniciando...' : didStart ? '✓ Iniciado' : '▶ Iniciar'}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {error && (
+        <p className="mt-1.5 text-xs text-red-600 bg-red-50 border border-red-100 rounded px-2 py-1">{error}</p>
+      )}
+    </div>
+  )
+}
+
 function VehicleCard({
   route, areaName, canEdit, currentUserId, currentUserRole, hasPendingParts,
 }: {
@@ -125,7 +258,7 @@ function VehicleCard({
   if (!ot) return null
 
   const isBlocked = route.status === 'blocked'
-  const canControlAny = ADMIN_ROLES.includes(currentUserRole ?? '')
+  const canControlAny = ['owner', 'admin', 'shop_manager', 'technical_lead', 'mechanic'].includes(currentUserRole ?? '')
 
   const elapsed = route.started_at
     ? Math.floor((Date.now() - new Date(route.started_at).getTime()) / 60000)
@@ -202,23 +335,20 @@ function VehicleCard({
           </div>
         )}
 
-        {/* Técnico asignado */}
+        {/* Técnico asignado + controles de sesión */}
         {assignedTo ? (
-          <div className="mt-2 flex items-center gap-1.5">
-            <span className="w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center text-xs text-slate-600 font-semibold shrink-0">
-              {assignedTo.first_name[0]}{assignedTo.last_name[0]}
-            </span>
-            <span className="text-xs text-gray-600">
-              {assignedTo.first_name} {assignedTo.last_name}
-            </span>
-          </div>
+          <TechnicianSessionRow
+            phaseId={route.id}
+            assignedTo={assignedTo}
+            openSession={route._open_session ?? null}
+            totalMinutes={route._total_minutes ?? 0}
+            canControl={canControlAny || assignedTo.id === currentUserId}
+            isBlocked={isBlocked}
+          />
         ) : (
           canEdit && !isBlocked && (
             <div className="mt-2">
-              <Link
-                href={`/work-orders/${ot.id}`}
-                className="text-xs text-amber-600 hover:underline"
-              >
+              <Link href={`/work-orders/${ot.id}`} className="text-xs text-amber-600 hover:underline">
                 Sin técnico asignado → Ver OT
               </Link>
             </div>
@@ -327,7 +457,7 @@ export function TallerBoardClient({
           )}
 
           <span className="text-xs text-gray-300 mx-1">|</span>
-          <span className="text-xs text-gray-400 font-medium">Técnico:</span>
+          <span className="text-xs text-gray-400 font-medium">Usuario:</span>
           <select
             value={filterTechId}
             onChange={e => setFilterTechId(e.target.value)}
