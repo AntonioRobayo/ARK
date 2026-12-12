@@ -25,7 +25,7 @@ export async function startPhaseWorkSession(phaseId: string) {
   // Obtener la fase
   const { data: phase } = await adminClient
     .from('work_order_area_phase')
-    .select('id, work_order_id, area_id, assigned_to_id')
+    .select('id, work_order_id, area_id, assigned_to_id, started_at')
     .eq('id', phaseId)
     .eq('tenant_id', profile.tenant_id)
     .single()
@@ -81,19 +81,21 @@ export async function startPhaseWorkSession(phaseId: string) {
   if (openSession) return { error: 'Session already active' }
 
   const now = new Date().toISOString()
+  // Si la fase ya fue iniciada, retroceder el inicio de la sesión a ese momento
+  const sessionStart = phase.started_at ?? now
 
   // acted_by_other: quien inicia no es el técnico asignado
   const actedByOther = user.id !== phase.assigned_to_id
 
   await Promise.all([
     adminClient.from('ot_assignment')
-      .update({ status: 'in_progress', started_at: now })
+      .update({ status: 'in_progress', started_at: sessionStart })
       .eq('id', assignmentId)
       .eq('tenant_id', profile.tenant_id),
     adminClient.from('ot_work_session').insert({
       tenant_id:        profile.tenant_id,
       ot_assignment_id: assignmentId,
-      started_at:       now,
+      started_at:       sessionStart,
     }),
     adminClient.from('work_order_event_log').insert({
       tenant_id:     profile.tenant_id,
@@ -109,7 +111,8 @@ export async function startPhaseWorkSession(phaseId: string) {
         assignment_id:  assignmentId,
         technician_id:  phase.assigned_to_id,
         acted_by_other: actedByOther,
-        timestamp:      now,
+        session_start:  sessionStart,
+        registered_at:  now,
       },
     }),
   ])
