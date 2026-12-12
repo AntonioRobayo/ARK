@@ -87,6 +87,8 @@ export async function updatePhaseStatus(formData: FormData) {
   const workOrderId  = formData.get('work_order_id') as string
   const status       = formData.get('status') as string
   const assignedToId = (formData.get('assigned_to_id') as string) || null
+  const otNumber     = (formData.get('ot_number') as string) || null
+  const areaName     = (formData.get('area_name') as string) || null
   if (!phaseId || !workOrderId || !status) return
 
   const now = new Date().toISOString()
@@ -115,6 +117,8 @@ export async function updatePhaseStatus(formData: FormData) {
         phase_id:         phaseId,
         status,
         timestamp:        now,
+        ot_number:        otNumber,
+        area_name:        areaName,
         assigned_to_id:   assignedToId,
         acted_by_other:   actedByDifferentUser ?? false,
       },

@@ -310,6 +310,7 @@ export default async function WorkOrderDetailPage({
           {/* Ruta por áreas */}
           <AreaRouteSection
             otId={id}
+            otNumber={ot.number}
             phases={(areaPhases ?? []) as any[]}
             areas={(workshopAreas ?? []) as any[]}
             users={(tenantUsers ?? []) as any[]}
