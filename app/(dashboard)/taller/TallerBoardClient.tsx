@@ -271,6 +271,8 @@ function VehicleCard({
     startTransition(async () => {
       const fd = new FormData()
       fd.append('phase_id', route.id)
+      fd.append('work_order_id', ot.id)
+      fd.append('area_id', route.area_id ?? '')
       fd.append('status', 'in_progress')
       fd.append('ot_number', ot.number)
       fd.append('area_name', areaName)

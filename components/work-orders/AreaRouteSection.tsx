@@ -148,6 +148,7 @@ export function AreaRouteSection({ otId, otNumber, phases, areas, users }: Props
                         <form action={(fd) => handleStatusChange(phase.id, 'in_progress', fd)}>
                           <input type="hidden" name="phase_id" value={phase.id} />
                           <input type="hidden" name="work_order_id" value={otId} />
+                          <input type="hidden" name="area_id" value={phase.area_id} />
                           <input type="hidden" name="status" value="in_progress" />
                           <input type="hidden" name="assigned_to_id" value={phase.assigned_to_id ?? ''} />
                           <input type="hidden" name="ot_number" value={otNumber} />

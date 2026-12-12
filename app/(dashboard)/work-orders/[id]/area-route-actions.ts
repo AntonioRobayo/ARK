@@ -105,25 +105,75 @@ export async function updatePhaseStatus(formData: FormData) {
   // Detectar si quien actuó es distinto al técnico asignado
   const actedByDifferentUser = assignedToId && assignedToId !== user.id
 
-  await Promise.all([
-    admin.from('work_order_area_phase').update(updates).eq('id', phaseId),
-    EVENT[status] && admin.from('work_order_event_log').insert({
-      tenant_id:    tenantId,
-      work_order_id: workOrderId,
-      event_type:   EVENT[status].type,
-      description:  EVENT[status].desc,
-      performed_by: user.id,
-      metadata: {
-        phase_id:         phaseId,
-        status,
-        timestamp:        now,
-        ot_number:        otNumber,
-        area_name:        areaName,
-        assigned_to_id:   assignedToId,
-        acted_by_other:   actedByDifferentUser ?? false,
-      },
-    }),
-  ])
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const ops: PromiseLike<any>[] = [
+    admin.from('work_order_area_phase').update(updates).eq('id', phaseId).then(),
+    EVENT[status]
+      ? admin.from('work_order_event_log').insert({
+          tenant_id:    tenantId,
+          work_order_id: workOrderId,
+          event_type:   EVENT[status].type,
+          description:  EVENT[status].desc,
+          performed_by: user.id,
+          metadata: {
+            phase_id:         phaseId,
+            status,
+            timestamp:        now,
+            ot_number:        otNumber,
+            area_name:        areaName,
+            assigned_to_id:   assignedToId,
+            acted_by_other:   actedByDifferentUser ?? false,
+          },
+        }).then()
+      : Promise.resolve(),
+  ]
+
+  // Si la fase se inicia y tiene técnico asignado, auto-crear assignment + sesión
+  // para que el tablero muestre el cronómetro desde el primer momento
+  if (status === 'in_progress' && assignedToId) {
+    // Buscar assignment existente (evitar duplicados)
+    const { data: existingAssignment } = await admin
+      .from('ot_assignment')
+      .select('id')
+      .eq('tenant_id', tenantId)
+      .eq('work_order_id', workOrderId)
+      .eq('area_id', formData.get('area_id') as string || '')
+      .eq('technician_id', assignedToId)
+      .neq('status', 'done')
+      .maybeSingle()
+
+    if (!existingAssignment) {
+      const areaId = formData.get('area_id') as string
+      if (areaId) {
+        const { data: newAssignment } = await admin
+          .from('ot_assignment')
+          .insert({
+            tenant_id:     tenantId,
+            work_order_id: workOrderId,
+            area_id:       areaId,
+            technician_id: assignedToId,
+            assigned_by:   user.id,
+            status:        'in_progress',
+            started_at:    now,
+          })
+          .select('id')
+          .single()
+
+        if (newAssignment) {
+          ops.push(
+            admin.from('ot_work_session').insert({
+              tenant_id:        tenantId,
+              ot_assignment_id: newAssignment.id,
+              started_at:       now,
+            }).then()
+          )
+        }
+      }
+    }
+  }
+
+  await Promise.all(ops.map(p => Promise.resolve(p)))
 
   revalidatePath(`/work-orders/${workOrderId}`)
+  revalidatePath('/taller')
 }
