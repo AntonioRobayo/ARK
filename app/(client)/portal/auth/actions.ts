@@ -27,7 +27,7 @@ export async function portalAuthAction(
   const email = (formData.get('email') as string)?.trim().toLowerCase() || ''
 
   if (!await rateLimit(`portal:${email}`, 15, 15 * 60 * 1000)) {
-    return { step, email, error: 'Demasiados intentos. Espera 15 minutos.' }
+    return { step: (step as PortalAuthState['step']), email, error: 'Demasiados intentos. Espera 15 minutos.' }
   }
 
   // ── Step A: check whether the user already has a Supabase account ──────────
