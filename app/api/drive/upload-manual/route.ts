@@ -5,6 +5,7 @@ import {
   getServiceAccountToken, getOrCreateFolder,
   uploadFileToDrive,
 } from '@/lib/google-drive'
+import { validateManualUpload } from '@/lib/file-validation'
 
 export const MANUAL_SECTIONS: Record<string, string> = {
   procedimientos: 'Procedimientos',
@@ -45,6 +46,9 @@ export async function POST(req: NextRequest) {
   const section = (formData.get('section') as string) || 'procedimientos'
 
   if (!file) return NextResponse.json({ error: 'No file' }, { status: 400 })
+
+  const fileError = await validateManualUpload(file)
+  if (fileError) return NextResponse.json({ error: fileError }, { status: 400 })
 
   const sectionLabel = MANUAL_SECTIONS[section] ?? section
 
