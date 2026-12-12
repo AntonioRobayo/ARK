@@ -83,9 +83,10 @@ export async function assignTechnicianToPhase(formData: FormData) {
 
 export async function updatePhaseStatus(formData: FormData) {
   const { user, admin, tenantId } = await getActorContext()
-  const phaseId = formData.get('phase_id') as string
-  const workOrderId = formData.get('work_order_id') as string
-  const status = formData.get('status') as string
+  const phaseId      = formData.get('phase_id') as string
+  const workOrderId  = formData.get('work_order_id') as string
+  const status       = formData.get('status') as string
+  const assignedToId = (formData.get('assigned_to_id') as string) || null
   if (!phaseId || !workOrderId || !status) return
 
   const now = new Date().toISOString()
@@ -94,20 +95,29 @@ export async function updatePhaseStatus(formData: FormData) {
   if (status === 'completed' || status === 'skipped') updates.completed_at = now
 
   const EVENT: Record<string, { type: string; desc: string }> = {
-    in_progress: { type: 'phase_started',    desc: 'Fase iniciada' },
-    completed:   { type: 'phase_completed',  desc: 'Fase completada' },
-    skipped:     { type: 'phase_skipped',    desc: 'Fase omitida' },
+    in_progress: { type: 'phase_started',   desc: 'Fase iniciada' },
+    completed:   { type: 'phase_completed', desc: 'Fase completada' },
+    skipped:     { type: 'phase_skipped',   desc: 'Fase omitida' },
   }
+
+  // Detectar si quien actuó es distinto al técnico asignado
+  const actedByDifferentUser = assignedToId && assignedToId !== user.id
 
   await Promise.all([
     admin.from('work_order_area_phase').update(updates).eq('id', phaseId),
     EVENT[status] && admin.from('work_order_event_log').insert({
-      tenant_id: tenantId,
+      tenant_id:    tenantId,
       work_order_id: workOrderId,
-      event_type: EVENT[status].type,
-      description: EVENT[status].desc,
+      event_type:   EVENT[status].type,
+      description:  EVENT[status].desc,
       performed_by: user.id,
-      metadata: { phase_id: phaseId, status, timestamp: now },
+      metadata: {
+        phase_id:         phaseId,
+        status,
+        timestamp:        now,
+        assigned_to_id:   assignedToId,
+        acted_by_other:   actedByDifferentUser ?? false,
+      },
     }),
   ])
 

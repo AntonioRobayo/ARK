@@ -148,6 +148,7 @@ export function AreaRouteSection({ otId, phases, areas, users }: Props) {
                           <input type="hidden" name="phase_id" value={phase.id} />
                           <input type="hidden" name="work_order_id" value={otId} />
                           <input type="hidden" name="status" value="in_progress" />
+                          <input type="hidden" name="assigned_to_id" value={phase.assigned_to_id ?? ''} />
                           <button type="submit" disabled={isPending}
                             className="text-xs px-2.5 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg font-medium transition-colors">
                             Iniciar
@@ -157,6 +158,7 @@ export function AreaRouteSection({ otId, phases, areas, users }: Props) {
                           <input type="hidden" name="phase_id" value={phase.id} />
                           <input type="hidden" name="work_order_id" value={otId} />
                           <input type="hidden" name="status" value="skipped" />
+                          <input type="hidden" name="assigned_to_id" value={phase.assigned_to_id ?? ''} />
                           <button type="submit" disabled={isPending}
                             className="text-xs px-2.5 py-1 border border-gray-200 text-gray-500 hover:bg-gray-100 disabled:opacity-60 rounded-lg transition-colors">
                             Omitir
@@ -177,6 +179,7 @@ export function AreaRouteSection({ otId, phases, areas, users }: Props) {
                         <input type="hidden" name="phase_id" value={phase.id} />
                         <input type="hidden" name="work_order_id" value={otId} />
                         <input type="hidden" name="status" value="completed" />
+                        <input type="hidden" name="assigned_to_id" value={phase.assigned_to_id ?? ''} />
                         <button type="submit" disabled={isPending}
                           className="text-xs px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-lg font-medium transition-colors">
                           Completar
