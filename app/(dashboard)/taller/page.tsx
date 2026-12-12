@@ -25,7 +25,7 @@ export default async function TallerPage() {
 
   const [
     { data: areas },
-    { data: activeRoutes },
+    { data: rawPhases },
     { data: techs },
     { data: pendingPartReqs },
   ] = await Promise.all([
@@ -36,9 +36,10 @@ export default async function TallerPage() {
       .eq('is_active', true)
       .order('sort_order'),
     adminClient
-      .from('ot_area_route')
+      .from('work_order_area_phase')
       .select(`
-        id, area_id, order, status, started_at, notes,
+        id, area_id, phase_order, status, started_at, assigned_to_id,
+        assigned_to:assigned_to_id(id, first_name, last_name),
         work_order:work_order_id(
           id, number, status,
           vehicle:vehicle_id(plate, brand, model),
@@ -46,7 +47,7 @@ export default async function TallerPage() {
         )
       `)
       .eq('tenant_id', tenantId)
-      .in('status', ['active', 'blocked']),
+      .in('status', ['in_progress', 'blocked']),
     adminClient
       .from('user_profile')
       .select('id, first_name, last_name, role')
@@ -60,14 +61,26 @@ export default async function TallerPage() {
       .eq('status', 'pending'),
   ])
 
-  // OTs autorizadas sin ruta activa => columna "Por iniciar"
+  // Normalizar work_order_area_phase al shape que espera TallerBoardClient
+  const activeRoutes = (rawPhases ?? []).map((p: any) => {
+    const wo = Array.isArray(p.work_order) ? p.work_order[0] ?? null : p.work_order
+    return {
+      id: p.id,
+      area_id: p.area_id,
+      order: p.phase_order,
+      status: p.status === 'in_progress' ? 'active' : p.status,
+      started_at: p.started_at,
+      notes: null,
+      work_order: wo,
+      // assigned_to_id directo (no pasa por ot_assignment)
+      _assigned_to_id: p.assigned_to_id,
+      _assigned_to: Array.isArray(p.assigned_to) ? p.assigned_to[0] ?? null : p.assigned_to,
+    }
+  })
+
+  // OTs con fase activa => excluirlas de "Por iniciar"
   const activeWorkOrderIds = new Set(
-    (activeRoutes ?? [])
-      .map((r: any) => {
-        const wo = Array.isArray(r.work_order) ? r.work_order[0] : r.work_order
-        return wo?.id as string | undefined
-      })
-      .filter(Boolean)
+    activeRoutes.map(r => r.work_order?.id).filter(Boolean) as string[]
   )
 
   const { data: pendingStartOTs } = await adminClient
@@ -81,56 +94,21 @@ export default async function TallerPage() {
     .eq('status', 'authorized')
     .order('created_at', { ascending: true })
 
-  const activeRouteIds = (activeRoutes ?? []).map(r => r.id)
-
-  const { data: rawAssignments } = activeRouteIds.length > 0
-    ? await adminClient
-        .from('ot_assignment')
-        .select('id, status, ot_area_route_id, technician:technician_id(id, first_name, last_name)')
-        .in('ot_area_route_id', activeRouteIds)
-        .neq('status', 'done')
-    : { data: [] }
-
-  const assignmentIds = (rawAssignments ?? []).map((a: any) => a.id)
-
-  // Sesiones activas (ended_at IS NULL) y totales acumulados
-  const [{ data: openSessions }, { data: closedSessions }] = assignmentIds.length > 0
-    ? await Promise.all([
-        adminClient
-          .from('ot_work_session')
-          .select('id, ot_assignment_id, started_at, ended_at, duration_minutes')
-          .in('ot_assignment_id', assignmentIds)
-          .eq('tenant_id', tenantId)
-          .is('ended_at', null),
-        adminClient
-          .from('ot_work_session')
-          .select('ot_assignment_id, duration_minutes')
-          .in('ot_assignment_id', assignmentIds)
-          .eq('tenant_id', tenantId)
-          .not('ended_at', 'is', null),
-      ])
-    : [{ data: [] }, { data: [] }]
-
-  // Calcular total_minutes acumulado por assignment (sólo sesiones cerradas)
-  const totalByAssignment: Record<string, number> = {}
-  for (const s of closedSessions ?? []) {
-    totalByAssignment[s.ot_assignment_id] = (totalByAssignment[s.ot_assignment_id] ?? 0) + (s.duration_minutes ?? 0)
-  }
-
-  // Indexar sesiones abiertas por assignment
-  const openByAssignment: Record<string, any> = {}
-  for (const s of openSessions ?? []) {
-    openByAssignment[s.ot_assignment_id] = s
-  }
-
-  const assignments = (rawAssignments ?? []).map((a: any) => ({
-    id: a.id,
-    status: a.status,
-    ot_area_route_id: a.ot_area_route_id,
-    technician: Array.isArray(a.technician) ? a.technician[0] ?? null : a.technician,
-    active_session: openByAssignment[a.id] ?? null,
-    total_minutes: totalByAssignment[a.id] ?? 0,
-  }))
+  // Construir assignments sintéticos desde assigned_to_id de la fase
+  // (work_order_area_phase no usa ot_assignment — el técnico queda en la fase directamente)
+  const assignments = (rawPhases ?? [])
+    .filter((p: any) => p.assigned_to_id)
+    .map((p: any) => {
+      const assignedTo = Array.isArray(p.assigned_to) ? p.assigned_to[0] ?? null : p.assigned_to
+      return {
+        id: `phase-${p.id}`,    // id sintético para el componente
+        status: 'assigned',
+        ot_area_route_id: p.id, // apunta al id de la fase (coincide con activeRoutes[].id)
+        technician: assignedTo,
+        active_session: null,   // work sessions en desarrollo
+        total_minutes: 0,
+      }
+    })
 
   const canEdit = ['owner', 'admin', 'shop_manager', 'technical_lead'].includes(profile.role ?? '')
 
