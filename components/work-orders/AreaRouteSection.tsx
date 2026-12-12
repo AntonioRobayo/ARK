@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef } from 'react'
+import { useRef, useOptimistic, useTransition } from 'react'
 import {
   addAreaPhase,
   removeAreaPhase,
@@ -55,9 +55,22 @@ interface Props {
 
 export function AreaRouteSection({ otId, phases, areas, users }: Props) {
   const addFormRef = useRef<HTMLFormElement>(null)
+  const [isPending, startTransition] = useTransition()
+  const [optimisticPhases, applyOptimistic] = useOptimistic(
+    phases,
+    (state, { phaseId, status }: { phaseId: string; status: string }) =>
+      state.map(p => p.id === phaseId ? { ...p, status } : p),
+  )
 
-  const usedAreaIds = new Set(phases.map(p => p.area_id))
+  const usedAreaIds = new Set(optimisticPhases.map(p => p.area_id))
   const availableAreas = areas.filter(a => !usedAreaIds.has(a.id))
+
+  function handleStatusChange(phaseId: string, status: string, formData: FormData) {
+    startTransition(async () => {
+      applyOptimistic({ phaseId, status })
+      await updatePhaseStatus(formData)
+    })
+  }
 
   return (
     <div className="bg-white border border-gray-200 rounded-xl p-4">
@@ -69,7 +82,7 @@ export function AreaRouteSection({ otId, phases, areas, users }: Props) {
       {/* Lista de fases */}
       {phases.length > 0 ? (
         <div className="space-y-2 mb-4">
-          {phases.map((phase, idx) => (
+          {optimisticPhases.map((phase, idx) => (
             <div key={phase.id} className="border border-gray-100 rounded-lg p-3 bg-gray-50">
               <div className="flex items-start gap-2.5">
                 {/* Número de orden */}
@@ -131,41 +144,41 @@ export function AreaRouteSection({ otId, phases, areas, users }: Props) {
                   <div className="mt-2 flex items-center gap-2 flex-wrap">
                     {phase.status === 'pending' && (
                       <>
-                        <form action={updatePhaseStatus}>
+                        <form action={(fd) => handleStatusChange(phase.id, 'in_progress', fd)}>
                           <input type="hidden" name="phase_id" value={phase.id} />
                           <input type="hidden" name="work_order_id" value={otId} />
                           <input type="hidden" name="status" value="in_progress" />
-                          <button type="submit"
-                            className="text-xs px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">
+                          <button type="submit" disabled={isPending}
+                            className="text-xs px-2.5 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg font-medium transition-colors">
                             Iniciar
                           </button>
                         </form>
-                        <form action={updatePhaseStatus}>
+                        <form action={(fd) => handleStatusChange(phase.id, 'skipped', fd)}>
                           <input type="hidden" name="phase_id" value={phase.id} />
                           <input type="hidden" name="work_order_id" value={otId} />
                           <input type="hidden" name="status" value="skipped" />
-                          <button type="submit"
-                            className="text-xs px-2.5 py-1 border border-gray-200 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors">
+                          <button type="submit" disabled={isPending}
+                            className="text-xs px-2.5 py-1 border border-gray-200 text-gray-500 hover:bg-gray-100 disabled:opacity-60 rounded-lg transition-colors">
                             Omitir
                           </button>
                         </form>
                         <form action={removeAreaPhase}>
                           <input type="hidden" name="phase_id" value={phase.id} />
                           <input type="hidden" name="work_order_id" value={otId} />
-                          <button type="submit"
-                            className="text-xs px-2 py-1 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                          <button type="submit" disabled={isPending}
+                            className="text-xs px-2 py-1 text-red-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-60 rounded-lg transition-colors">
                             ✕
                           </button>
                         </form>
                       </>
                     )}
                     {phase.status === 'in_progress' && (
-                      <form action={updatePhaseStatus}>
+                      <form action={(fd) => handleStatusChange(phase.id, 'completed', fd)}>
                         <input type="hidden" name="phase_id" value={phase.id} />
                         <input type="hidden" name="work_order_id" value={otId} />
                         <input type="hidden" name="status" value="completed" />
-                        <button type="submit"
-                          className="text-xs px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-medium transition-colors">
+                        <button type="submit" disabled={isPending}
+                          className="text-xs px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-lg font-medium transition-colors">
                           Completar
                         </button>
                       </form>

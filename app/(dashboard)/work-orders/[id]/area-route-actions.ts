@@ -55,34 +55,61 @@ export async function removeAreaPhase(formData: FormData) {
 }
 
 export async function assignTechnicianToPhase(formData: FormData) {
-  const { user, admin } = await getActorContext()
+  const { user, admin, tenantId } = await getActorContext()
   const phaseId = formData.get('phase_id') as string
   const workOrderId = formData.get('work_order_id') as string
   const technicianId = (formData.get('technician_id') as string) || null
 
   if (!phaseId || !workOrderId) return
 
-  await admin.from('work_order_area_phase').update({
-    assigned_to_id: technicianId,
-    assigned_by_id: technicianId ? user.id : null,
-    assigned_at: technicianId ? new Date().toISOString() : null,
-  }).eq('id', phaseId)
+  await Promise.all([
+    admin.from('work_order_area_phase').update({
+      assigned_to_id: technicianId,
+      assigned_by_id: technicianId ? user.id : null,
+      assigned_at: technicianId ? new Date().toISOString() : null,
+    }).eq('id', phaseId),
+    admin.from('work_order_event_log').insert({
+      tenant_id: tenantId,
+      work_order_id: workOrderId,
+      event_type: technicianId ? 'phase_technician_assigned' : 'phase_technician_removed',
+      description: technicianId ? 'Técnico asignado a fase' : 'Técnico removido de fase',
+      performed_by: user.id,
+      metadata: { phase_id: phaseId, technician_id: technicianId },
+    }),
+  ])
 
   revalidatePath(`/work-orders/${workOrderId}`)
 }
 
 export async function updatePhaseStatus(formData: FormData) {
-  const { admin } = await getActorContext()
+  const { user, admin, tenantId } = await getActorContext()
   const phaseId = formData.get('phase_id') as string
   const workOrderId = formData.get('work_order_id') as string
   const status = formData.get('status') as string
   if (!phaseId || !workOrderId || !status) return
 
-  const updates: Record<string, any> = { status }
-  if (status === 'in_progress') updates.started_at = new Date().toISOString()
-  if (status === 'completed') updates.completed_at = new Date().toISOString()
+  const now = new Date().toISOString()
+  const updates: Record<string, string> = { status }
+  if (status === 'in_progress') updates.started_at = now
+  if (status === 'completed' || status === 'skipped') updates.completed_at = now
 
-  await admin.from('work_order_area_phase').update(updates).eq('id', phaseId)
+  const EVENT: Record<string, { type: string; desc: string }> = {
+    in_progress: { type: 'phase_started',    desc: 'Fase iniciada' },
+    completed:   { type: 'phase_completed',  desc: 'Fase completada' },
+    skipped:     { type: 'phase_skipped',    desc: 'Fase omitida' },
+  }
+
+  await Promise.all([
+    admin.from('work_order_area_phase').update(updates).eq('id', phaseId),
+    EVENT[status] && admin.from('work_order_event_log').insert({
+      tenant_id: tenantId,
+      work_order_id: workOrderId,
+      event_type: EVENT[status].type,
+      description: EVENT[status].desc,
+      performed_by: user.id,
+      metadata: { phase_id: phaseId, status, timestamp: now },
+    }),
+  ])
 
   revalidatePath(`/work-orders/${workOrderId}`)
 }
