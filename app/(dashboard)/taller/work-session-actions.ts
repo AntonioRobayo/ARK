@@ -247,5 +247,22 @@ export async function pauseWorkSession(sessionId: string) {
       : Promise.resolve(),
   ])
 
+  // Si no quedan sesiones abiertas, devolver assignment a 'assigned' (pausado)
+  const { count: openCount } = await adminClient
+    .from('ot_work_session')
+    .select('*', { count: 'exact', head: true })
+    .eq('ot_assignment_id', session.ot_assignment_id)
+    .eq('tenant_id', profile.tenant_id)
+    .is('ended_at', null)
+
+  if ((openCount ?? 0) === 0) {
+    await adminClient
+      .from('ot_assignment')
+      .update({ status: 'assigned' })
+      .eq('id', session.ot_assignment_id)
+      .eq('tenant_id', profile.tenant_id)
+      .eq('status', 'in_progress')
+  }
+
   revalidatePath('/taller')
 }
