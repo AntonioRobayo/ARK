@@ -1,13 +1,16 @@
 'use client'
 
 import { useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, usePathname } from 'next/navigation'
 
 export function AutoRefreshOnce({ delayMs }: { delayMs: number }) {
   const router = useRouter()
+  const pathname = usePathname()
   useEffect(() => {
-    const t = setTimeout(() => router.refresh(), delayMs)
+    const t = setTimeout(() => {
+      router.replace(pathname)
+    }, delayMs)
     return () => clearTimeout(t)
-  }, [router, delayMs])
+  }, [router, pathname, delayMs])
   return null
 }
