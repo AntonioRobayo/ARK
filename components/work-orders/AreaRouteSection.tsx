@@ -118,6 +118,7 @@ export function AreaRouteSection({ otId, otNumber, phases, areas, users }: Props
                       <input type="hidden" name="phase_id" value={phase.id} />
                       <input type="hidden" name="work_order_id" value={otId} />
                       <select
+                        key={phase.id + (phase.assigned_to_id ?? '')}
                         name="technician_id"
                         defaultValue={phase.assigned_to_id ?? ''}
                         onChange={e => {
@@ -133,11 +134,6 @@ export function AreaRouteSection({ otId, otNumber, phases, areas, users }: Props
                           </option>
                         ))}
                       </select>
-                      {phase.assigned_to && (
-                        <span className="text-xs text-gray-400">
-                          Asignado a {phase.assigned_to.first_name}
-                        </span>
-                      )}
                     </form>
                   </div>
 
