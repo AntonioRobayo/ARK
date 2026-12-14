@@ -184,6 +184,59 @@ export async function createWorkOrder(formData: FormData) {
     ),
   ]
 
+  // Auto-crear fase Recepción (área de sistema) con el creador como técnico asignado
+  const { data: receptionArea } = await adminClient
+    .from('workshop_area')
+    .select('id')
+    .eq('tenant_id', profile.tenant_id)
+    .eq('is_system', true)
+    .eq('is_active', true)
+    .maybeSingle()
+
+  if (receptionArea) {
+    const { data: receptionPhase } = await adminClient
+      .from('work_order_area_phase')
+      .insert({
+        tenant_id:      profile.tenant_id,
+        work_order_id:  ot.id,
+        area_id:        receptionArea.id,
+        phase_order:    0,
+        status:         'in_progress',
+        started_at:     new Date().toISOString(),
+        assigned_to_id: user.id,
+        assigned_by_id: user.id,
+        assigned_at:    new Date().toISOString(),
+        created_by:     user.id,
+      })
+      .select('id')
+      .single()
+
+    if (receptionPhase) {
+      // Crear assignment + sesión para registrar tiempo de recepción
+      const { data: assignment } = await adminClient
+        .from('ot_assignment')
+        .insert({
+          tenant_id:     profile.tenant_id,
+          work_order_id: ot.id,
+          area_id:       receptionArea.id,
+          technician_id: user.id,
+          assigned_by:   user.id,
+          status:        'in_progress',
+          started_at:    new Date().toISOString(),
+        })
+        .select('id')
+        .single()
+
+      if (assignment) {
+        await adminClient.from('ot_work_session').insert({
+          tenant_id:        profile.tenant_id,
+          ot_assignment_id: assignment.id,
+          started_at:       new Date().toISOString(),
+        })
+      }
+    }
+  }
+
   await Promise.all(parallelOps)
 
   // Checklist (sequential: needs checklist ID first)

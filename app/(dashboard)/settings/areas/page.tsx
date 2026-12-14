@@ -17,7 +17,7 @@ export default async function AreasPage() {
 
   const { data: areas } = await admin
     .from('workshop_area')
-    .select('id, name, color, sort_order, is_active')
+    .select('id, name, color, sort_order, is_active, is_system')
     .eq('tenant_id', profile.tenant_id)
     .order('sort_order', { ascending: true })
 
@@ -44,15 +44,19 @@ export default async function AreasPage() {
             <div key={area.id} className="flex items-center gap-3 px-4 py-3">
               <span className="w-4 h-4 rounded-full shrink-0" style={{ backgroundColor: area.color }} />
               <span className="flex-1 font-medium text-gray-900">{area.name}</span>
-              <form action={deleteArea} className="shrink-0">
-                <input type="hidden" name="id" value={area.id} />
-                <button
-                  type="submit"
-                  className="text-xs text-gray-400 hover:text-red-500 transition-colors px-2 py-1 rounded"
-                >
-                  Eliminar
-                </button>
-              </form>
+              {area.is_system ? (
+                <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">Sistema</span>
+              ) : (
+                <form action={deleteArea} className="shrink-0">
+                  <input type="hidden" name="id" value={area.id} />
+                  <button
+                    type="submit"
+                    className="text-xs text-gray-400 hover:text-red-500 transition-colors px-2 py-1 rounded"
+                  >
+                    Eliminar
+                  </button>
+                </form>
+              )}
             </div>
           ))}
         </div>
