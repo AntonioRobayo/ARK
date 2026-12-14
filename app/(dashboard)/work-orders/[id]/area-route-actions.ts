@@ -174,13 +174,50 @@ export async function updatePhaseStatus(formData: FormData) {
 
   await Promise.all(ops.map(p => Promise.resolve(p)))
 
-  // Auto-avanzar: completar/omitir una fase inicia automáticamente la siguiente pendiente
+  // Al completar/omitir: cerrar sesión activa + marcar assignment como done + auto-avanzar
   if (status === 'completed' || status === 'skipped') {
     const { data: currentPhase } = await admin
       .from('work_order_area_phase')
-      .select('phase_order')
+      .select('phase_order, area_id, assigned_to_id')
       .eq('id', phaseId)
       .single()
+
+    // Cerrar sesión de trabajo activa
+    if (currentPhase?.assigned_to_id) {
+      const { data: assignment } = await admin
+        .from('ot_assignment')
+        .select('id')
+        .eq('work_order_id', workOrderId)
+        .eq('area_id', currentPhase.area_id)
+        .eq('technician_id', currentPhase.assigned_to_id)
+        .neq('status', 'done')
+        .maybeSingle()
+
+      if (assignment) {
+        const { data: openSession } = await admin
+          .from('ot_work_session')
+          .select('id, started_at')
+          .eq('ot_assignment_id', assignment.id)
+          .is('ended_at', null)
+          .maybeSingle()
+
+        if (openSession) {
+          const durationMinutes = Math.round(
+            (new Date(now).getTime() - new Date(openSession.started_at).getTime()) / 60000
+          )
+          await Promise.all([
+            admin.from('ot_work_session').update({
+              ended_at: now,
+              duration_minutes: durationMinutes,
+            }).eq('id', openSession.id),
+            admin.from('ot_assignment').update({
+              status: 'done',
+              completed_at: now,
+            }).eq('id', assignment.id),
+          ])
+        }
+      }
+    }
 
     if (currentPhase) {
       const { data: nextPhase } = await admin
