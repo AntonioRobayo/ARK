@@ -174,6 +174,58 @@ export async function updatePhaseStatus(formData: FormData) {
 
   await Promise.all(ops.map(p => Promise.resolve(p)))
 
+  // Auto-avanzar: completar/omitir una fase inicia automáticamente la siguiente pendiente
+  if (status === 'completed' || status === 'skipped') {
+    const { data: currentPhase } = await admin
+      .from('work_order_area_phase')
+      .select('phase_order')
+      .eq('id', phaseId)
+      .single()
+
+    if (currentPhase) {
+      const { data: nextPhase } = await admin
+        .from('work_order_area_phase')
+        .select('id, area_id, assigned_to_id')
+        .eq('work_order_id', workOrderId)
+        .eq('status', 'pending')
+        .gt('phase_order', currentPhase.phase_order)
+        .order('phase_order', { ascending: true })
+        .limit(1)
+        .maybeSingle()
+
+      if (nextPhase) {
+        await admin.from('work_order_area_phase').update({
+          status: 'in_progress',
+          started_at: now,
+        }).eq('id', nextPhase.id)
+
+        if (nextPhase.assigned_to_id) {
+          const { data: nextAssignment } = await admin
+            .from('ot_assignment')
+            .insert({
+              tenant_id:     tenantId,
+              work_order_id: workOrderId,
+              area_id:       nextPhase.area_id,
+              technician_id: nextPhase.assigned_to_id,
+              assigned_by:   user.id,
+              status:        'in_progress',
+              started_at:    now,
+            })
+            .select('id')
+            .single()
+
+          if (nextAssignment) {
+            await admin.from('ot_work_session').insert({
+              tenant_id:        tenantId,
+              ot_assignment_id: nextAssignment.id,
+              started_at:       now,
+            })
+          }
+        }
+      }
+    }
+  }
+
   revalidatePath(`/work-orders/${workOrderId}`)
   revalidatePath('/taller')
 }

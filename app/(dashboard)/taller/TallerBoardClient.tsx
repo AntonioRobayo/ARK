@@ -124,6 +124,7 @@ function CompleteModal({
           }}
         >
           <input type="hidden" name="phase_id" value={route.id} />
+          <input type="hidden" name="work_order_id" value={ot.id} />
           <input type="hidden" name="status" value="completed" />
           <input type="hidden" name="ot_number" value={ot.number} />
           <input type="hidden" name="area_name" value={areaName} />
