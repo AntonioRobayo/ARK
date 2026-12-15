@@ -199,7 +199,7 @@ export function AreaRouteSection({ otId, otNumber, phases, areas, users, activeS
                             onClick={() => {
                               const session = activeSessionByArea[phase.area_id]
                               if (!session) return
-                              startTransition(() => pauseWorkSession(session.sessionId))
+                              startTransition(async () => { await pauseWorkSession(session.sessionId) })
                             }}
                             className="text-xs px-2.5 py-1 border border-amber-200 text-amber-600 hover:bg-amber-50 disabled:opacity-60 rounded-lg transition-colors"
                           >
