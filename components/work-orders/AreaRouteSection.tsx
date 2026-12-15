@@ -7,6 +7,7 @@ import {
   assignTechnicianToPhase,
   updatePhaseStatus,
 } from '@/app/(dashboard)/work-orders/[id]/area-route-actions'
+import { pauseWorkSession } from '@/app/(dashboard)/taller/work-session-actions'
 
 const STATUS_LABEL: Record<string, string> = {
   pending: 'Pendiente',
@@ -52,9 +53,10 @@ interface Props {
   phases: AreaPhase[]
   areas: WorkshopArea[]
   users: TenantUser[]
+  activeSessionByArea?: Record<string, { assignmentId: string; sessionId: string }>
 }
 
-export function AreaRouteSection({ otId, otNumber, phases, areas, users }: Props) {
+export function AreaRouteSection({ otId, otNumber, phases, areas, users, activeSessionByArea = {} }: Props) {
   const addFormRef = useRef<HTMLFormElement>(null)
   const [isPending, startTransition] = useTransition()
   const [optimisticPhases, applyOptimistic] = useOptimistic(
@@ -177,18 +179,34 @@ export function AreaRouteSection({ otId, otNumber, phases, areas, users }: Props
                       </>
                     )}
                     {phase.status === 'in_progress' && (
-                      <form action={(fd) => handleStatusChange(phase.id, 'completed', fd)}>
-                        <input type="hidden" name="phase_id" value={phase.id} />
-                        <input type="hidden" name="work_order_id" value={otId} />
-                        <input type="hidden" name="status" value="completed" />
-                        <input type="hidden" name="assigned_to_id" value={phase.assigned_to_id ?? ''} />
-                        <input type="hidden" name="ot_number" value={otNumber} />
-                        <input type="hidden" name="area_name" value={phase.area?.name ?? ''} />
-                        <button type="submit" disabled={isPending}
-                          className="text-xs px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-lg font-medium transition-colors">
-                          Completar
-                        </button>
-                      </form>
+                      <>
+                        <form action={(fd) => handleStatusChange(phase.id, 'completed', fd)}>
+                          <input type="hidden" name="phase_id" value={phase.id} />
+                          <input type="hidden" name="work_order_id" value={otId} />
+                          <input type="hidden" name="status" value="completed" />
+                          <input type="hidden" name="assigned_to_id" value={phase.assigned_to_id ?? ''} />
+                          <input type="hidden" name="ot_number" value={otNumber} />
+                          <input type="hidden" name="area_name" value={phase.area?.name ?? ''} />
+                          <button type="submit" disabled={isPending}
+                            className="text-xs px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-lg font-medium transition-colors">
+                            Completar
+                          </button>
+                        </form>
+                        {activeSessionByArea[phase.area_id] && (
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => {
+                              const session = activeSessionByArea[phase.area_id]
+                              if (!session) return
+                              startTransition(() => pauseWorkSession(session.sessionId))
+                            }}
+                            className="text-xs px-2.5 py-1 border border-amber-200 text-amber-600 hover:bg-amber-50 disabled:opacity-60 rounded-lg transition-colors"
+                          >
+                            ⏸ Pausar
+                          </button>
+                        )}
+                      </>
                     )}
                     {phase.started_at && (
                       <span className="text-xs text-gray-300">

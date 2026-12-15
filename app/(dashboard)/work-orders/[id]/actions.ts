@@ -75,6 +75,81 @@ export async function changeStatus(formData: FormData) {
     redirect(`/work-orders/${otId}?error=` + encodeURIComponent(error.message))
   }
 
+  // Cuando se inicia diagnóstico, arrancar el timer de la fase de Diagnóstico si hay técnico asignado
+  if (toStatus === 'in_diagnosis') {
+    const { data: profile } = await adminClient
+      .from('user_profile')
+      .select('tenant_id')
+      .eq('id', user.id)
+      .single()
+
+    const tenantId = profile?.tenant_id
+    if (tenantId) {
+      const now = new Date().toISOString()
+      const { data: diagPhase } = await adminClient
+        .from('work_order_area_phase')
+        .select('id, area_id, assigned_to_id')
+        .eq('work_order_id', otId)
+        .eq('status', 'in_progress')
+        .not('assigned_to_id', 'is', null)
+        .maybeSingle()
+
+      if (diagPhase?.assigned_to_id) {
+        // Verificar que no haya ya una sesión activa para esta asignación
+        const { data: existingAssignment } = await adminClient
+          .from('ot_assignment')
+          .select('id')
+          .eq('work_order_id', otId)
+          .eq('area_id', diagPhase.area_id)
+          .eq('technician_id', diagPhase.assigned_to_id)
+          .eq('status', 'in_progress')
+          .maybeSingle()
+
+        if (!existingAssignment) {
+          const { data: newAssignment } = await adminClient
+            .from('ot_assignment')
+            .insert({
+              tenant_id:     tenantId,
+              work_order_id: otId,
+              area_id:       diagPhase.area_id,
+              technician_id: diagPhase.assigned_to_id,
+              assigned_by:   user.id,
+              status:        'in_progress',
+              started_at:    now,
+            })
+            .select('id')
+            .single()
+
+          if (newAssignment) {
+            await Promise.all([
+              adminClient.from('ot_work_session').insert({
+                tenant_id:        tenantId,
+                ot_assignment_id: newAssignment.id,
+                started_at:       now,
+              }),
+              adminClient.from('work_order_event_log').insert({
+                tenant_id:     tenantId,
+                work_order_id: otId,
+                event_type:    'work_session_started',
+                description:   'Sesión de diagnóstico iniciada',
+                performed_by:  user.id,
+                metadata: {
+                  phase_id:      diagPhase.id,
+                  area_id:       diagPhase.area_id,
+                  assignment_id: newAssignment.id,
+                  technician_id: diagPhase.assigned_to_id,
+                  session_start: now,
+                },
+              }),
+            ])
+          }
+        }
+      }
+    }
+
+    revalidatePath('/taller')
+  }
+
   // Email de cierre al cliente
   if (toStatus === 'closed' || toStatus === 'delivered_with_balance') {
     void (async () => {

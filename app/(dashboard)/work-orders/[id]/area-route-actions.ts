@@ -250,63 +250,11 @@ export async function updatePhaseStatus(formData: FormData) {
         .maybeSingle()
 
       if (nextPhase) {
-        // Verificar si la siguiente área es Diagnóstico (sistema) para actualizar estado de OT
-        const { data: nextArea } = await admin
-          .from('workshop_area')
-          .select('name, is_system')
-          .eq('id', nextPhase.area_id)
-          .single()
-
+        // Solo avanzar el estado de la fase — el timer lo inicia el técnico manualmente
         await admin.from('work_order_area_phase').update({
           status: 'in_progress',
           started_at: now,
         }).eq('id', nextPhase.id)
-
-        if (nextArea?.is_system && nextArea.name.toLowerCase().includes('diagno')) {
-          await admin.from('work_order').update({ status: 'in_diagnosis' }).eq('id', workOrderId)
-        }
-
-        if (nextPhase.assigned_to_id) {
-          const { data: nextAssignment } = await admin
-            .from('ot_assignment')
-            .insert({
-              tenant_id:     tenantId,
-              work_order_id: workOrderId,
-              area_id:       nextPhase.area_id,
-              technician_id: nextPhase.assigned_to_id,
-              assigned_by:   user.id,
-              status:        'in_progress',
-              started_at:    now,
-            })
-            .select('id')
-            .single()
-
-          if (nextAssignment) {
-            await Promise.all([
-              admin.from('ot_work_session').insert({
-                tenant_id:        tenantId,
-                ot_assignment_id: nextAssignment.id,
-                started_at:       now,
-              }),
-              admin.from('work_order_event_log').insert({
-                tenant_id:     tenantId,
-                work_order_id: workOrderId,
-                event_type:    'work_session_started',
-                description:   'Sesión iniciada automáticamente al avanzar a siguiente fase',
-                performed_by:  user.id,
-                metadata: {
-                  phase_id:      nextPhase.id,
-                  area_id:       nextPhase.area_id,
-                  assignment_id: nextAssignment.id,
-                  technician_id: nextPhase.assigned_to_id,
-                  acted_by_other: true,
-                  session_start:  now,
-                  auto_advanced:  true,
-                },
-              }),
-            ])
-          }
-        }
       }
     }
   }

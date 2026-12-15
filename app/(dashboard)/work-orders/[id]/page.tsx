@@ -125,12 +125,29 @@ export default async function WorkOrderDetailPage({
 
   if (!ot) notFound()
 
-  const { data: tenantUsers } = await adminClient
-    .from('user_profile')
-    .select('id, first_name, last_name')
-    .eq('tenant_id', ot.tenant_id)
-    .eq('is_active', true)
-    .order('first_name', { ascending: true })
+  const [{ data: tenantUsers }, { data: activeSessions }] = await Promise.all([
+    adminClient
+      .from('user_profile')
+      .select('id, first_name, last_name')
+      .eq('tenant_id', ot.tenant_id)
+      .eq('is_active', true)
+      .order('first_name', { ascending: true }),
+    adminClient
+      .from('ot_assignment')
+      .select('id, area_id, ot_work_session(id, ended_at)')
+      .eq('work_order_id', id)
+      .eq('status', 'in_progress'),
+  ])
+
+  // Map: area_id → { assignmentId, sessionId } para las sesiones activas
+  const activeSessionByArea: Record<string, { assignmentId: string; sessionId: string }> = {}
+  for (const asgn of activeSessions ?? []) {
+    const sessions = Array.isArray(asgn.ot_work_session) ? asgn.ot_work_session : [asgn.ot_work_session]
+    const openSession = sessions.find((s: { id: string; ended_at: string | null } | null) => s && !s.ended_at)
+    if (openSession) {
+      activeSessionByArea[asgn.area_id] = { assignmentId: asgn.id, sessionId: openSession.id }
+    }
+  }
 
   // Check if Drive is enabled for this tenant
   const { data: myProfile } = await adminClient.from('user_profile').select('tenant_id').eq('id', user.id).single()
@@ -314,6 +331,7 @@ export default async function WorkOrderDetailPage({
             phases={(areaPhases ?? []) as any[]}
             areas={(workshopAreas ?? []) as any[]}
             users={(tenantUsers ?? []) as any[]}
+            activeSessionByArea={activeSessionByArea}
           />
 
           {/* Hallazgos de diagnóstico */}
