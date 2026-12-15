@@ -218,11 +218,18 @@ export async function pauseWorkSession(sessionId: string) {
 
   const actedByOther = assignment ? user.id !== assignment.technician_id : false
 
+  // Cerrar sesión + resetear assignment + registrar log en paralelo
   await Promise.all([
     adminClient.from('ot_work_session').update({
       ended_at:         endedAt.toISOString(),
       duration_minutes: durationMinutes,
     }).eq('id', sessionId).eq('tenant_id', profile.tenant_id),
+
+    adminClient.from('ot_assignment')
+      .update({ status: 'assigned' })
+      .eq('id', session.ot_assignment_id)
+      .eq('tenant_id', profile.tenant_id)
+      .eq('status', 'in_progress'),
 
     assignment
       ? adminClient.from('work_order_event_log').insert({
@@ -246,23 +253,6 @@ export async function pauseWorkSession(sessionId: string) {
         })
       : Promise.resolve(),
   ])
-
-  // Si no quedan sesiones abiertas, devolver assignment a 'assigned' (pausado)
-  const { count: openCount } = await adminClient
-    .from('ot_work_session')
-    .select('*', { count: 'exact', head: true })
-    .eq('ot_assignment_id', session.ot_assignment_id)
-    .eq('tenant_id', profile.tenant_id)
-    .is('ended_at', null)
-
-  if ((openCount ?? 0) === 0) {
-    await adminClient
-      .from('ot_assignment')
-      .update({ status: 'assigned' })
-      .eq('id', session.ot_assignment_id)
-      .eq('tenant_id', profile.tenant_id)
-      .eq('status', 'in_progress')
-  }
 
   revalidatePath('/taller')
 }
