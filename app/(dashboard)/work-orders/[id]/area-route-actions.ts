@@ -250,11 +250,27 @@ export async function updatePhaseStatus(formData: FormData) {
         .maybeSingle()
 
       if (nextPhase) {
-        // Solo avanzar el estado de la fase — el timer lo inicia el técnico manualmente
-        await admin.from('work_order_area_phase').update({
-          status: 'in_progress',
-          started_at: now,
-        }).eq('id', nextPhase.id)
+        // Avanzar estado de fase + sincronizar status de OT si la siguiente es Diagnóstico
+        const { data: nextArea } = await admin
+          .from('workshop_area')
+          .select('name, is_system')
+          .eq('id', nextPhase.area_id)
+          .single()
+
+        const updates: Promise<unknown>[] = [
+          admin.from('work_order_area_phase').update({
+            status: 'in_progress',
+            started_at: now,
+          }).eq('id', nextPhase.id),
+        ]
+
+        if (nextArea?.is_system && nextArea.name.toLowerCase().includes('diagno')) {
+          updates.push(
+            admin.from('work_order').update({ status: 'in_diagnosis' }).eq('id', workOrderId)
+          )
+        }
+
+        await Promise.all(updates)
       }
     }
   }
