@@ -4,6 +4,7 @@ import { useTransition, useState, useEffect } from 'react'
 import Link from 'next/link'
 import { updatePhaseStatus } from '../work-orders/[id]/area-route-actions'
 import { startPhaseWorkSession, pauseWorkSession } from './work-session-actions'
+import { TallerPolling } from '@/components/taller/TallerPolling'
 
 type Area = { id: string; name: string; color: string; sort_order: number }
 type WorkOrder = {
@@ -420,6 +421,7 @@ export function TallerBoardClient({
 
   return (
     <div>
+      <TallerPolling intervalMs={15000} />
       {/* Banner de mecánico */}
       {isMechanic && (
         <div className="mb-4 flex items-center gap-2 bg-slate-50 border border-slate-200 text-slate-700 text-sm px-4 py-2.5 rounded-xl">
