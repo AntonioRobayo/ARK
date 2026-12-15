@@ -210,7 +210,11 @@ export function AreaRouteSection({ otId, otNumber, phases, areas, users, activeS
                     )}
                     {phase.started_at && (
                       <span className="text-xs text-gray-300">
-                        {phase.status === 'in_progress' ? 'Iniciado' : 'Completado'}{' '}
+                        {phase.status === 'completed'
+                          ? 'Completado'
+                          : phase.status === 'in_progress' && activeSessionByArea[phase.area_id]
+                            ? 'Iniciado'
+                            : 'Disponible desde'}{' '}
                         {new Date(phase.completed_at ?? phase.started_at!).toLocaleDateString('es-CO', {
                           day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
                         })}
