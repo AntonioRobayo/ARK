@@ -6,7 +6,7 @@ import { updatePhaseStatus } from '../work-orders/[id]/area-route-actions'
 import { startPhaseWorkSession, pauseWorkSession } from './work-session-actions'
 import { TallerPolling } from '@/components/taller/TallerPolling'
 
-type Area = { id: string; name: string; color: string; sort_order: number }
+type Area = { id: string; name: string; color: string; sort_order: number; is_system?: boolean }
 type WorkOrder = {
   id: string
   number: string
@@ -492,7 +492,45 @@ export function TallerBoardClient({
       <div className="overflow-x-auto pb-4">
         <div className="flex gap-4 min-w-max">
 
-          {/* Columna "Por iniciar" — solo para admin/manager */}
+          {/* Columnas de áreas sistema: Recepción y Diagnóstico primero */}
+          {areas.filter(a => a.is_system).map(area => {
+            const areaRoutes = visibleRoutes.filter(r => r.area_id === area.id)
+            if (isMechanic && areaRoutes.length === 0) return null
+            if (filterAreaIds.size > 0 && !filterAreaIds.has(area.id)) return null
+            return (
+              <div key={area.id} className="w-80 shrink-0">
+                <div
+                  className="flex items-center gap-2 px-3 py-2 rounded-lg mb-3"
+                  style={{ backgroundColor: area.color + '15', borderLeft: `3px solid ${area.color}` }}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: area.color }} />
+                  <span className="font-semibold text-sm text-gray-800">{area.name}</span>
+                  <span className="ml-auto text-xs font-medium text-gray-400 bg-white/60 px-1.5 py-0.5 rounded-full">
+                    {areaRoutes.length}
+                  </span>
+                </div>
+                <div className="space-y-3">
+                  {areaRoutes.length === 0 ? (
+                    <div className="text-center py-8 text-xs text-gray-300">Sin vehículos activos</div>
+                  ) : (
+                    areaRoutes.map(route => (
+                      <VehicleCard
+                        key={route.id}
+                        route={route}
+                        areaName={area.name}
+                        canEdit={canEdit}
+                        currentUserId={currentUserId}
+                        currentUserRole={currentUserRole}
+                        hasPendingParts={otIdsWithPendingParts?.has(route.work_order?.id ?? '')}
+                      />
+                    ))
+                  )}
+                </div>
+              </div>
+            )
+          })}
+
+          {/* Columna "Por iniciar" — después de Recepción/Diagnóstico, solo para admin/manager */}
           {isAdmin && (pendingStartOTs?.length ?? 0) > 0 && (
             <div className="w-72 shrink-0">
               <div className="flex items-center gap-2 px-3 py-2 rounded-lg mb-3 bg-amber-50 border-l-4 border-amber-400">
@@ -545,13 +583,10 @@ export function TallerBoardClient({
             </div>
           )}
 
-          {/* Columnas por área */}
-          {areas.map(area => {
-            // Para mecánico: ocultar áreas donde no tiene nada
+          {/* Columnas áreas no-sistema (Mecánica, Pintura, etc.) */}
+          {areas.filter(a => !a.is_system).map(area => {
             const areaRoutes = visibleRoutes.filter(r => r.area_id === area.id)
             if (isMechanic && areaRoutes.length === 0) return null
-
-            // Para admin con filtro activo: ocultar áreas filtradas fuera
             if (filterAreaIds.size > 0 && !filterAreaIds.has(area.id)) return null
 
             return (

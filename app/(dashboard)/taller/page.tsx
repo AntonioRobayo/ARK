@@ -31,7 +31,7 @@ export default async function TallerPage() {
   ] = await Promise.all([
     adminClient
       .from('workshop_area')
-      .select('id, name, color, sort_order')
+      .select('id, name, color, sort_order, is_system')
       .eq('tenant_id', tenantId)
       .eq('is_active', true)
       .order('sort_order'),
