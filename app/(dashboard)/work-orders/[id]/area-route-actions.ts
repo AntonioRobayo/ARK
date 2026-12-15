@@ -250,10 +250,21 @@ export async function updatePhaseStatus(formData: FormData) {
         .maybeSingle()
 
       if (nextPhase) {
+        // Verificar si la siguiente área es Diagnóstico (sistema) para actualizar estado de OT
+        const { data: nextArea } = await admin
+          .from('workshop_area')
+          .select('name, is_system')
+          .eq('id', nextPhase.area_id)
+          .single()
+
         await admin.from('work_order_area_phase').update({
           status: 'in_progress',
           started_at: now,
         }).eq('id', nextPhase.id)
+
+        if (nextArea?.is_system && nextArea.name.toLowerCase().includes('diagno')) {
+          await admin.from('work_order').update({ status: 'in_diagnosis' }).eq('id', workOrderId)
+        }
 
         if (nextPhase.assigned_to_id) {
           const { data: nextAssignment } = await admin
