@@ -257,20 +257,14 @@ export async function updatePhaseStatus(formData: FormData) {
           .eq('id', nextPhase.area_id)
           .single()
 
-        const updates: Promise<unknown>[] = [
-          admin.from('work_order_area_phase').update({
-            status: 'in_progress',
-            started_at: now,
-          }).eq('id', nextPhase.id),
-        ]
+        await admin.from('work_order_area_phase').update({
+          status: 'in_progress',
+          started_at: now,
+        }).eq('id', nextPhase.id)
 
         if (nextArea?.is_system && nextArea.name.toLowerCase().includes('diagno')) {
-          updates.push(
-            admin.from('work_order').update({ status: 'in_diagnosis' }).eq('id', workOrderId)
-          )
+          await admin.from('work_order').update({ status: 'in_diagnosis' }).eq('id', workOrderId)
         }
-
-        await Promise.all(updates)
       }
     }
   }
