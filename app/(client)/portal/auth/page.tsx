@@ -110,6 +110,7 @@ function LoginStep({
   error: string | null
 }) {
   return (
+    <div className="space-y-5">
     <form action={formAction} className="space-y-5">
       <input type="hidden" name="step" value="login" />
       <input type="hidden" name="email" value={email} />
@@ -160,8 +161,9 @@ function LoginStep({
         {isPending ? 'Ingresando…' : 'Ingresar'}
       </button>
 
-      <ForgotPasswordLink email={email} />
     </form>
+    <ForgotPasswordLink email={email} />
+    </div>
   )
 }
 

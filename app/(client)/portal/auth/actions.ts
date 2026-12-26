@@ -4,6 +4,7 @@ import { createPortalClient } from '@/lib/supabase/portal'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { rateLimit } from '@/lib/rate-limit'
+import { getSiteUrl } from '@/lib/siteUrl'
 
 export type PortalAuthState = {
   step: 'email' | 'login' | 'signup'
@@ -137,10 +138,8 @@ export async function sendPasswordResetLink(
   if (!email) return { sent: false, error: 'Ingresa tu correo.' }
 
   const supabase = await createPortalClient()
-  const siteUrl  = process.env.NEXT_PUBLIC_SITE_URL
-    ?? (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000')
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${siteUrl}/auth/callback?next=/portal/reset-password`,
+    redirectTo: `${getSiteUrl() || 'http://localhost:3000'}/portal/auth/callback`,
   })
 
   if (error) return { sent: false, error: 'No pudimos enviar el correo. Intenta de nuevo.' }
