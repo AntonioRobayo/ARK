@@ -216,6 +216,8 @@ export default async function WorkOrderDetailPage({
   const items = activeQuotation?.quotation_item ?? []
   const totalServices = items.reduce((s: number, i: any) => s + (i.subtotal ?? 0), 0)
   const activeInvoice = (invoices ?? [])[0] ?? null
+  // Billing is the normal next step only once the work is done; earlier it stays a secondary action
+  const workFinished = ['ready_for_delivery', 'delivered_with_balance', 'closed'].includes(ot.status)
 
   return (
     <div className="max-w-5xl">
@@ -509,7 +511,7 @@ export default async function WorkOrderDetailPage({
           )}
 
           {/* Crear factura si hay cotización aprobada y no hay factura */}
-          {activeQuotation?.status === 'approved' && !activeInvoice && (
+          {workFinished && activeQuotation?.status === 'approved' && !activeInvoice && (
             <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-emerald-800">{t('detail.quoteApproved')}</p>
@@ -539,7 +541,11 @@ export default async function WorkOrderDetailPage({
               {activeQuotation?.status === 'approved' && !activeInvoice && (
                 <Link href={`/billing/new?work_order_id=${id}`}
                   className="flex items-center gap-2 text-sm text-gray-700 hover:text-slate-800 p-2 rounded-lg hover:bg-gray-50 transition-colors">
-                  <span>🧾</span> {t('detail.generateInvoice')}
+                  <span>🧾</span>
+                  <span>
+                    {t('detail.generateInvoice')}
+                    {!workFinished && <span className="block text-xs text-amber-600">El trabajo aún no ha terminado</span>}
+                  </span>
                 </Link>
               )}
               {activeInvoice && activeInvoice.status !== 'paid' && (

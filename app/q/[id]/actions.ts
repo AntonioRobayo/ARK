@@ -1,5 +1,6 @@
 'use server'
 
+import { authorizeOnApproval } from '@/lib/authorizeOnApproval'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 
@@ -11,7 +12,7 @@ export async function approveQuote(
   // Verify quotation exists and is in an approvable state
   const { data: quotation } = await adminClient
     .from('quotation')
-    .select('id, status')
+    .select('id, status, work_order_id')
     .eq('id', quotationId)
     .single()
 
@@ -27,6 +28,8 @@ export async function approveQuote(
     .eq('id', quotationId)
 
   if (error) return { ok: false, error: 'No se pudo aprobar la cotización.' }
+
+  await authorizeOnApproval(adminClient, quotation.work_order_id)
 
   revalidatePath(`/q/${quotationId}`)
   return { ok: true, error: null }

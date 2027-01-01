@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { authorizeOnApproval } from '@/lib/authorizeOnApproval'
 import { createAdminClient } from '@/lib/supabase/admin'
 
 export async function GET(request: NextRequest) {
@@ -102,6 +103,7 @@ export async function POST(request: NextRequest) {
     await admin.from('quotation')
       .update({ status: 'approved', approved_at: new Date().toISOString() })
       .eq('id', quotation.id)
+    await authorizeOnApproval(admin, quotation.work_order_id)
   } else if (allRejected) {
     await admin.from('quotation')
       .update({ status: 'rejected' })

@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { authorizeOnApproval } from '@/lib/authorizeOnApproval'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
@@ -143,6 +144,8 @@ export async function changeQuotationStatus(formData: FormData) {
   }
 
   await adminClient.from('quotation').update(update).eq('id', quotationId)
+
+  if (newStatus === 'approved') await authorizeOnApproval(adminClient, workOrderId, user.id)
 
   if (newStatus === 'sent') {
     const { data: sent } = await adminClient.from('quotation').select('tenant_id, number').eq('id', quotationId).single()
