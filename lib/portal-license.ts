@@ -2,15 +2,18 @@ import type { createAdminClient } from '@/lib/supabase/admin'
 
 type Admin = ReturnType<typeof createAdminClient>
 
-/** Minimum days between changes of the free vehicle, so it cannot be rotated to dodge the fee. */
-export const FREE_VEHICLE_CHANGE_DAYS = 30
+/** Days after the first choice of the free vehicle during which it can still be corrected. */
+export const FREE_VEHICLE_CORRECTION_DAYS = 7
 
 export interface PortalLicense {
-  freeVehicleId: string | null
   paidSlots: number
   status: string
   currentPeriodEnd: string | null
-  nextFreeChangeAt: Date | null
+  /** Null until the user picks the free vehicle; the default (oldest linked) applies meanwhile. */
+  chosenAt: Date | null
+  /** True while the user has not chosen yet, or is still inside the correction window. */
+  canChooseFree: boolean
+  correctionEndsAt: Date | null
 }
 
 /** Vehicles whose history, alerts and records are enabled. The rule lives in SQL so the daily mail job shares it. */
@@ -24,19 +27,31 @@ export async function getUnlockedVehicleIds(admin: Admin, userId: string, email:
   return new Set(((data ?? []) as { vehicle_id: string }[]).map((row) => row.vehicle_id))
 }
 
+/** The one free vehicle: the chosen one, or the oldest linked while nothing has been chosen. */
+export async function getFreeVehicleId(admin: Admin, userId: string, email: string): Promise<string | null> {
+  const { data, error } = await admin.rpc('portal_free_vehicle', { p_user_id: userId, p_email: email })
+  if (error) {
+    console.error('portal_free_vehicle failed', error)
+    return null
+  }
+  return (data as string | null) ?? null
+}
+
 export async function getPortalLicense(admin: Admin, userId: string): Promise<PortalLicense> {
   const { data } = await admin
     .from('portal_license')
-    .select('free_vehicle_id, free_vehicle_changed_at, paid_slots, status, current_period_end')
+    .select('free_vehicle_chosen_at, paid_slots, status, current_period_end')
     .eq('user_id', userId)
     .maybeSingle()
 
-  const changedAt = data?.free_vehicle_changed_at ? new Date(data.free_vehicle_changed_at) : null
+  const chosenAt = data?.free_vehicle_chosen_at ? new Date(data.free_vehicle_chosen_at) : null
+  const correctionEndsAt = chosenAt ? new Date(chosenAt.getTime() + FREE_VEHICLE_CORRECTION_DAYS * 86_400_000) : null
   return {
-    freeVehicleId: data?.free_vehicle_id ?? null,
     paidSlots: data?.paid_slots ?? 0,
     status: data?.status ?? 'none',
     currentPeriodEnd: data?.current_period_end ?? null,
-    nextFreeChangeAt: changedAt ? new Date(changedAt.getTime() + FREE_VEHICLE_CHANGE_DAYS * 86_400_000) : null,
+    chosenAt,
+    canChooseFree: !correctionEndsAt || correctionEndsAt.getTime() > Date.now(),
+    correctionEndsAt,
   }
 }
