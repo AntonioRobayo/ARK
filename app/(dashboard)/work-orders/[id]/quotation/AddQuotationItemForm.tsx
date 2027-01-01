@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { addQuotationItem } from './actions'
+import { NumberInput } from '@/components/ui/NumberInput'
 
 type InventoryItem = {
   id: string
@@ -256,24 +257,23 @@ export default function AddQuotationItemForm({ quotationId, workOrderId, current
           </div>
           <div>
             <label className="block text-xs text-gray-500 mb-1">Cantidad</label>
-            <input
+            <NumberInput decimals={2}
               name="quantity"
-              type="number"
+              required
               value={quantity}
-              onChange={e => setQuantity(Number(e.target.value))}
-              min="0.01"
-              step="0.01"
+              onValueChange={v => setQuantity(Number(v))}
+              min={0.01}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
             />
           </div>
           <div>
             <label className="block text-xs text-gray-500 mb-1">Precio unitario (COP)</label>
-            <input
+            <NumberInput decimals={2}
               name="unit_price"
-              type="number"
+              emptyValue="0"
               value={unitPrice}
-              onChange={e => setUnitPrice(Number(e.target.value))}
-              min="0"
+              onValueChange={v => setUnitPrice(Number(v))}
+              min={0}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
             />
           </div>

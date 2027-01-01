@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect, useTransition } from 'react'
+import { NumberInput } from '@/components/ui/NumberInput'
 
 interface InventoryResult {
   id: string
@@ -298,13 +299,11 @@ export function AddItemForm({ quotationId, workOrderId, currentTotal, services, 
         {/* Price */}
         <div>
           <label className="block text-xs text-gray-400 mb-1">Precio unit.</label>
-          <input
-            type="number"
+          <NumberInput decimals={2}
             value={unitPrice}
-            onChange={e => setUnitPrice(e.target.value === '' ? '' : Number(e.target.value))}
+            onValueChange={v => setUnitPrice(v === '' ? '' : Number(v))}
             placeholder="0"
-            min="0"
-            step="0.01"
+            min={0}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
           />
         </div>
@@ -312,13 +311,11 @@ export function AddItemForm({ quotationId, workOrderId, currentTotal, services, 
         {/* Quantity */}
         <div>
           <label className="block text-xs text-gray-400 mb-1">Cant.</label>
-          <input
-            type="number"
+          <NumberInput decimals={2}
             value={quantity}
-            onChange={e => setQuantity(e.target.value === '' ? '' : Number(e.target.value))}
+            onValueChange={v => setQuantity(v === '' ? '' : Number(v))}
             placeholder="1"
-            min="0.01"
-            step="0.01"
+            min={0.01}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
           />
         </div>
@@ -327,13 +324,12 @@ export function AddItemForm({ quotationId, workOrderId, currentTotal, services, 
         <div className="grid grid-cols-2 gap-2">
           <div>
             <label className="block text-xs text-gray-400 mb-1">IVA %</label>
-            <input
-              type="number"
+            <NumberInput decimals={2}
               value={taxRate}
-              onChange={e => setTaxRate(e.target.value === '' ? '' : Number(e.target.value))}
+              onValueChange={v => setTaxRate(v === '' ? '' : Number(v))}
               placeholder="0"
-              min="0"
-              max="100"
+              min={0}
+              max={100}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
             />
           </div>

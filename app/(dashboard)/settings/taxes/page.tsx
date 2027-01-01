@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { upsertTaxRate, toggleTaxRate } from './actions'
 import { getTranslations } from 'next-intl/server'
+import { NumberInput } from '@/components/ui/NumberInput'
 
 export default async function TaxRatesPage({
   searchParams,
@@ -47,7 +48,7 @@ export default async function TaxRatesPage({
               </div>
               <div>
                 <label className="block text-xs text-gray-500 mb-1">{t('taxes.percentage')}</label>
-                <input name="rate" type="number" min="0" max="100" step="0.01" required defaultValue={editTax?.rate ?? ''}
+                <NumberInput decimals={2} name="rate" min={0} max={100} required defaultValue={editTax?.rate ?? ''}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
                   placeholder="19" />
               </div>

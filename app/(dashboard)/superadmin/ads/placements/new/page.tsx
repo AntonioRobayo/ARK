@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { getTranslations } from 'next-intl/server'
 import { createPlacement } from '../../actions'
+import { NumberInput } from '@/components/ui/NumberInput'
 
 export default async function NewPlacementPage({
   searchParams,
@@ -55,13 +56,13 @@ export default async function NewPlacementPage({
         <div className="border-t border-gray-100 pt-4 grid grid-cols-2 gap-4">
           <div>
             <label className="text-xs font-semibold text-gray-600 uppercase tracking-wide block mb-1.5">{t('fieldWidth')}</label>
-            <input name="width" type="number" min="1" required
+            <NumberInput name="width" min={1} required
               className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-300"
               placeholder="728" />
           </div>
           <div>
             <label className="text-xs font-semibold text-gray-600 uppercase tracking-wide block mb-1.5">{t('fieldHeight')}</label>
-            <input name="height" type="number" min="1" required
+            <NumberInput name="height" min={1} required
               className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-300"
               placeholder="90" />
           </div>
@@ -72,7 +73,7 @@ export default async function NewPlacementPage({
           </div>
           <div>
             <label className="text-xs font-semibold text-gray-600 uppercase tracking-wide block mb-1.5">{t('fieldMaxSize')}</label>
-            <input name="max_file_size_kb" type="number" min="1" defaultValue="500"
+            <NumberInput name="max_file_size_kb" min={1} defaultValue="500"
               className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-300" />
           </div>
         </div>
@@ -80,13 +81,13 @@ export default async function NewPlacementPage({
         <div className="border-t border-gray-100 pt-4 grid grid-cols-2 gap-4">
           <div>
             <label className="text-xs font-semibold text-gray-600 uppercase tracking-wide block mb-1.5">{t('fieldPriceWeek')}</label>
-            <input name="price_per_week" type="number" step="0.01" min="0"
+            <NumberInput decimals={2} name="price_per_week" min={0}
               className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-300"
               placeholder="25.00" />
           </div>
           <div>
             <label className="text-xs font-semibold text-gray-600 uppercase tracking-wide block mb-1.5">{t('fieldPriceMonth')}</label>
-            <input name="price_per_month" type="number" step="0.01" min="0"
+            <NumberInput decimals={2} name="price_per_month" min={0}
               className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-300"
               placeholder="80.00" />
           </div>

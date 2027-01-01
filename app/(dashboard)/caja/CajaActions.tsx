@@ -2,6 +2,7 @@
 
 import { useState, useTransition, useRef } from 'react'
 import { openCashSession, closeCashSession, addCashMovement } from './actions'
+import { NumberInput } from '@/components/ui/NumberInput'
 
 export type PaymentMethod = {
   id: string
@@ -63,11 +64,9 @@ export function OpenSessionButton({ registerId, registerName }: { registerId: st
               <input type="hidden" name="register_id" value={registerId} />
               <div>
                 <label className="block text-xs text-gray-500 mb-1">Monto de apertura en efectivo</label>
-                <input
+                <NumberInput decimals={2}
                   name="opening_amount"
-                  type="number"
-                  min="0"
-                  step="1000"
+                  min={0}
                   defaultValue="0"
                   required
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
@@ -217,11 +216,9 @@ export function AddMovementButton({
               {/* Amount */}
               <div>
                 <label className="block text-xs text-gray-500 mb-1">Monto</label>
-                <input
+                <NumberInput decimals={2}
                   name="amount"
-                  type="number"
-                  min="1"
-                  step="1000"
+                  min={1}
                   required
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
                   placeholder="0"
@@ -359,13 +356,11 @@ export function CloseSessionButton({
               {/* Conteo físico */}
               <div>
                 <label className="block text-xs text-gray-500 mb-1">Conteo físico de billetes y monedas</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="1000"
+                <NumberInput decimals={2}
+                  min={0}
                   required
                   value={counted}
-                  onChange={e => setCounted(e.target.value)}
+                  onValueChange={setCounted}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
                   placeholder="Ingresa el dinero físico contado"
                 />

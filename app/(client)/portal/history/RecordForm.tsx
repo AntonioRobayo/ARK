@@ -3,6 +3,7 @@
 import { useActionState, useState, startTransition } from 'react'
 import { saveServiceRecord, deleteServiceRecord } from './actions'
 import type { OwnedVehicle } from './owned'
+import { NumberInput } from '@/components/ui/NumberInput'
 
 interface Item {
   key: number
@@ -77,11 +78,11 @@ export function RecordForm({
           </label>
           <label className="block">
             <span className="block text-sm text-gray-500 mb-1">Kilometraje</span>
-            <input name="mileage" type="number" min="1" step="1" inputMode="numeric" defaultValue={initial.mileage} className={field} />
+            <NumberInput name="mileage" min={1} defaultValue={initial.mileage} className={field} />
           </label>
           <label className="block">
             <span className="block text-sm text-gray-500 mb-1">Costo total</span>
-            <input name="total_cost" type="number" min="0" step="any" inputMode="decimal" defaultValue={initial.total_cost} className={field} />
+            <NumberInput decimals={2} name="total_cost" min={0} defaultValue={initial.total_cost} className={field} />
           </label>
         </div>
 
@@ -103,8 +104,8 @@ export function RecordForm({
                   <input name="item_description" aria-label="Descripción" placeholder="Descripción (ej. Líquido refrigerante)" maxLength={200} defaultValue={item.description} className={`${field} col-span-2`} />
                   <input name="item_brand" aria-label="Marca" placeholder="Marca" maxLength={200} defaultValue={item.brand} className={field} />
                   <input name="item_reference" aria-label="Referencia" placeholder="Referencia" maxLength={200} defaultValue={item.reference} className={field} />
-                  <input name="item_quantity" aria-label="Cantidad" placeholder="Cantidad" type="number" min="0" step="any" inputMode="decimal" defaultValue={item.quantity} className={field} />
-                  <input name="item_cost" aria-label="Valor unitario" placeholder="Valor unitario" type="number" min="0" step="any" inputMode="decimal" defaultValue={item.cost} className={field} />
+                  <NumberInput decimals={2} name="item_quantity" aria-label="Cantidad" placeholder="Cantidad" min={0} defaultValue={item.quantity} className={field} />
+                  <NumberInput decimals={2} name="item_cost" aria-label="Valor unitario" placeholder="Valor unitario" min={0} defaultValue={item.cost} className={field} />
                 </div>
               </div>
             ))}

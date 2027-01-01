@@ -7,6 +7,7 @@ import { getCatalog } from '@/lib/catalog'
 import { CatalogCombobox } from '@/components/CatalogCombobox'
 import { VehicleBrandModelFields } from '@/components/VehicleBrandModelFields'
 import { redirect } from 'next/navigation'
+import { NumberInput } from '@/components/ui/NumberInput'
 
 export default async function NewVehiclePage({
   searchParams,
@@ -201,13 +202,13 @@ export default async function NewVehiclePage({
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.engineCC')}</label>
-            <input name="engine_cc" type="number" min="50"
+            <NumberInput name="engine_cc" min={50}
               className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
               placeholder="190" />
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.mileage')}</label>
-            <input name="current_mileage" type="number" min="0"
+            <NumberInput name="current_mileage" min={0}
               className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
               placeholder="12500" />
           </div>

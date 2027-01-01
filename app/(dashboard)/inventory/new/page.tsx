@@ -4,6 +4,7 @@ import { createItem } from '../actions'
 import { getCatalog } from '@/lib/catalog'
 import { CatalogCombobox } from '@/components/CatalogCombobox'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { NumberInput } from '@/components/ui/NumberInput'
 
 export default async function NewInventoryItemPage() {
   const t = await getTranslations('inventory')
@@ -126,22 +127,18 @@ export default async function NewInventoryItemPage() {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">{t('new.salePrice')}</label>
-              <input
-                type="number"
+              <NumberInput decimals={2}
                 name="sale_price"
-                min="0"
-                step="0.01"
+                min={0}
                 placeholder="0"
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
               />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">{t('new.cost')}</label>
-              <input
-                type="number"
+              <NumberInput decimals={2}
                 name="cost_price"
-                min="0"
-                step="0.01"
+                min={0}
                 placeholder="0"
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
               />
@@ -155,23 +152,19 @@ export default async function NewInventoryItemPage() {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">{t('new.minStock')}</label>
-              <input
-                type="number"
+              <NumberInput
                 name="min_stock"
                 defaultValue="0"
-                min="0"
-                step="1"
+                min={0}
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
               />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Stock inicial</label>
-              <input
-                type="number"
+              <NumberInput
                 name="initial_stock"
                 defaultValue="0"
-                min="0"
-                step="1"
+                min={0}
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
               />
             </div>

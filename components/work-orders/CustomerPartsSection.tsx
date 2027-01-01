@@ -2,6 +2,7 @@
 import { useRef } from 'react'
 import { addCustomerPart } from '@/app/(dashboard)/work-orders/[id]/actions'
 import { DriveUploader } from '@/components/work-orders/DriveUploader'
+import { NumberInput } from '@/components/ui/NumberInput'
 
 const CONDITION_LABEL: Record<string, string> = {
   new: 'Nuevo', used: 'Usado', damaged: 'Dañado',
@@ -72,7 +73,7 @@ export function CustomerPartsSection({ otId, tenantId, vehicleId, parts, attachm
         <div className="flex gap-2">
           <input type="text" name="description" required placeholder="Nombre de la pieza o repuesto…"
             className="flex-1 min-w-0 text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:border-transparent" />
-          <input type="number" name="quantity" defaultValue={1} min={1}
+          <NumberInput name="quantity" defaultValue={1} min={1}
             className="w-14 text-sm border border-gray-200 rounded-lg px-2 py-2 text-center focus:outline-none focus:ring-2 focus:ring-slate-400" />
         </div>
         <div className="flex gap-2">

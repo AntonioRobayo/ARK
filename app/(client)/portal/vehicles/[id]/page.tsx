@@ -8,6 +8,7 @@ import { recordCustomerMileage, updateVehicleDocDates } from './actions'
 import { AdBanner } from '@/components/ad-banner'
 import { TransferSection } from '../../transfers/TransferSection'
 import { getUnlockedVehicleIds } from '@/lib/portal-license'
+import { NumberInput } from '@/components/ui/NumberInput'
 
 // A locked vehicle still shows its open orders: approvals never depend on the license
 const OPEN_STATUSES: string[] = [
@@ -268,11 +269,9 @@ export default async function VehicleHistoryPage({
 
         {/* Mileage update form */}
         <form action={recordMileageAction} className="flex gap-2 mb-4">
-          <input
+          <NumberInput
             name="mileage"
-            type="number"
             min={lastMileage !== null ? lastMileage + 1 : 1}
-            step="1"
             required
             placeholder={lastMileage !== null ? `Mayor a ${lastMileage.toLocaleString('es-CO')}` : 'ej. 15000'}
             className="flex-1 px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-orange-300"

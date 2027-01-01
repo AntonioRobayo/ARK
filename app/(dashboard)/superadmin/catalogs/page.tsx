@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getTranslations } from 'next-intl/server'
 import { toggleCountry, addCountry, toggleCurrency, addCurrency, updateCurrencyRate, addCatalogEntry, toggleCatalogEntry, updateCatalogEntry, addUnit, toggleUnit, updateUnit } from './actions'
+import { NumberInput } from '@/components/ui/NumberInput'
 
 type SearchParams = Promise<{ tab?: string; add?: string; edit_rate?: string; error?: string; cat?: string; edit?: string; edit_unit?: string }>
 
@@ -192,7 +193,7 @@ export default async function CatalogsPage({ searchParams }: { searchParams: Sea
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">{t('currencies.usdRate')} <span className="text-gray-400 font-normal">(opcional)</span></label>
-                  <input name="usd_rate" type="number" step="0.01" min="0" placeholder="ej. 4100"
+                  <NumberInput decimals={2} name="usd_rate" min={0} placeholder="ej. 4100"
                     className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2" style={{ '--tw-ring-color': '#FF7316' } as React.CSSProperties} />
                 </div>
                 <div className="col-span-2 flex gap-3 justify-end">
@@ -226,11 +227,9 @@ export default async function CatalogsPage({ searchParams }: { searchParams: Sea
                     <td className="px-5 py-3.5">
                       {edit_rate === c.code ? (
                         <form action={updateCurrencyRate.bind(null, c.code)} className="flex items-center gap-2">
-                          <input
+                          <NumberInput decimals={2}
                             name="usd_rate"
-                            type="number"
-                            step="0.01"
-                            min="0"
+                            min={0}
                             defaultValue={c.usd_rate ?? ''}
                             placeholder="ej. 4100"
                             className="w-28 px-2 py-1 border border-gray-300 rounded text-xs focus:outline-none focus:ring-1"

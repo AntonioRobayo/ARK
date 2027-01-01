@@ -3,6 +3,7 @@
 import { useState, useRef } from 'react'
 import Link from 'next/link'
 import { DatetimeLocalInput } from '@/components/datetime-local-input'
+import { NumberInput } from '@/components/ui/NumberInput'
 
 interface Placement {
   id: string
@@ -158,7 +159,7 @@ export function AdCampaignForm({ action, placements, error, labels }: Props) {
           <div>
             <label className="text-xs font-semibold text-gray-600 uppercase tracking-wide block mb-1.5">{labels.fieldPrice}</label>
             <div className="flex gap-2">
-              <input name="price_paid" type="number" step="0.01" min="0" required
+              <NumberInput decimals={2} name="price_paid" min={0} required
                 className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-300"
                 placeholder="80.00" />
               <select name="currency"

@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { upsertService, toggleService } from './actions'
 import { MoneyInput } from '@/components/ui/MoneyInput'
 import { getTranslations } from 'next-intl/server'
+import { NumberInput } from '@/components/ui/NumberInput'
 
 export default async function ServiceCatalogPage({
   searchParams,
@@ -77,13 +78,13 @@ export default async function ServiceCatalogPage({
               </div>
               <div>
                 <label className="block text-xs text-gray-500 mb-1">{t('services.estimatedTime')}</label>
-                <input name="estimated_minutes" type="number" min="0" defaultValue={editService?.estimated_minutes ?? ''}
+                <NumberInput name="estimated_minutes" min={0} defaultValue={editService?.estimated_minutes ?? ''}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
                   placeholder="60" />
               </div>
               <div>
                 <label className="block text-xs text-gray-500 mb-1">{t('services.warranty')}</label>
-                <input name="warranty_days" type="number" min="0" defaultValue={editService?.warranty_days ?? ''}
+                <NumberInput name="warranty_days" min={0} defaultValue={editService?.warranty_days ?? ''}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
                   placeholder="30" />
               </div>

@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react'
 import { useTranslations } from 'next-intl'
 import { createWorkOrder } from './actions'
+import { NumberInput } from '@/components/ui/NumberInput'
 
 async function compressImage(file: File, maxW: number, maxH: number, quality: number): Promise<File> {
   if (!file.type.startsWith('image/') || typeof OffscreenCanvas === 'undefined') return file
@@ -166,12 +167,11 @@ export function ReceptionForm({ customerId, vehicleId, appointmentId, currentMil
       <div className="grid grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('new.km')}</label>
-          <input
+          <NumberInput
             name="reception_mileage"
-            type="number"
             min={currentMileage ?? 0}
             defaultValue={currentMileage ?? ''}
-            data-error-underflow={`El kilometraje no puede ser menor al actual (${(currentMileage ?? 0).toLocaleString('es-CO')} km).`}
+            minMessage={`El kilometraje no puede ser menor al actual (${(currentMileage ?? 0).toLocaleString('es-CO')} km).`}
             className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
             placeholder="ej. 12500"
           />
@@ -286,11 +286,10 @@ export function ReceptionForm({ customerId, vehicleId, appointmentId, currentMil
                   placeholder="Descripción del repuesto"
                   className="px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-slate-400"
                 />
-                <input
-                  type="number"
+                <NumberInput
                   value={part.quantity}
                   min={1}
-                  onChange={e => updateCustomerPart(i, 'quantity', parseInt(e.target.value) || 1)}
+                  onValueChange={v => updateCustomerPart(i, 'quantity', parseInt(v) || 1)}
                   className="w-14 px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-slate-400 text-center"
                 />
                 <select
