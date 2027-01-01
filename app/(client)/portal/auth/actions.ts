@@ -5,6 +5,61 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { rateLimit } from '@/lib/rate-limit'
 import { getSiteUrl } from '@/lib/siteUrl'
+import { sendPortalOtpEmail } from '@/lib/email'
+import { createHmac, randomInt, timingSafeEqual } from 'crypto'
+
+const OTP_TTL_MS = 10 * 60 * 1000
+const OTP_MAX_ATTEMPTS = 5
+
+function hashOtp(email: string, code: string) {
+  return createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY ?? '')
+    .update(`${email}:${code}`)
+    .digest('hex')
+}
+
+async function issueOtp(email: string): Promise<boolean> {
+  const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
+  const admin = createAdminClient()
+  const { error } = await admin.from('portal_email_otp').upsert({
+    email,
+    code_hash: hashOtp(email, code),
+    expires_at: new Date(Date.now() + OTP_TTL_MS).toISOString(),
+    attempts: 0,
+  })
+  if (error) return false
+  try {
+    await sendPortalOtpEmail({ to: email, code })
+  } catch {
+    return false
+  }
+  return true
+}
+
+/** Validates and consumes the code. Returns an error message, or null when valid. */
+async function consumeOtp(email: string, code: string): Promise<string | null> {
+  const admin = createAdminClient()
+  const { data: row } = await admin
+    .from('portal_email_otp')
+    .select('code_hash, expires_at, attempts')
+    .eq('email', email)
+    .maybeSingle()
+
+  const invalid = 'Código incorrecto o vencido. Vuelve a solicitarlo cambiando el correo.'
+  if (!row || new Date(row.expires_at).getTime() < Date.now() || row.attempts >= OTP_MAX_ATTEMPTS) {
+    await admin.from('portal_email_otp').delete().eq('email', email)
+    return invalid
+  }
+
+  const expected = Buffer.from(row.code_hash)
+  const given = Buffer.from(hashOtp(email, code))
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) {
+    await admin.from('portal_email_otp').update({ attempts: row.attempts + 1 }).eq('email', email)
+    return invalid
+  }
+
+  await admin.from('portal_email_otp').delete().eq('email', email)
+  return null
+}
 
 export type PortalAuthState = {
   step: 'email' | 'login' | 'signup'
@@ -55,10 +110,17 @@ export async function portalAuthAction(
       }
     }
 
-    const { data: { users } } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 })
-    const userExists = (users ?? []).some(u => u.email === email)
+    const { data: userExists } = await admin.rpc('portal_auth_user_exists', { p_email: email })
+    if (userExists) return { step: 'login', email, error: null }
 
-    return { step: userExists ? 'login' : 'signup', email, error: null }
+    if (!await rateLimit(`portal-otp:${email}`, 3, 15 * 60 * 1000)) {
+      return { step: 'email', email, error: 'Ya enviamos un código a este correo. Revisa tu bandeja o espera 15 minutos.' }
+    }
+    if (!await issueOtp(email)) {
+      return { step: 'email', email, error: 'No pudimos enviar el código. Intenta de nuevo en unos minutos.' }
+    }
+
+    return { step: 'signup', email, error: null }
   }
 
   // ── Step B: sign in with password ─────────────────────────────────────────
@@ -89,7 +151,15 @@ export async function portalAuthAction(
       return { step: 'signup', email, error: 'Las contraseñas no coinciden.' }
     }
 
-    // Admin create skips email confirmation
+    const code = ((formData.get('code') as string) || '').trim()
+    if (!/^\d{6}$/.test(code)) {
+      return { step: 'signup', email, error: 'Ingresa el código de 6 dígitos que enviamos a tu correo.' }
+    }
+
+    const otpError = await consumeOtp(email, code)
+    if (otpError) return { step: 'signup', email, error: otpError }
+
+    // The mailbox is proven by the code above, so the address can be marked confirmed.
     const admin = createAdminClient()
     const { data: created, error: createError } = await admin.auth.admin.createUser({
       email,
@@ -101,7 +171,7 @@ export async function portalAuthAction(
       return {
         step: 'signup',
         email,
-        error: createError?.message ?? 'No se pudo crear la cuenta. Intenta de nuevo.',
+        error: 'No se pudo crear la cuenta. Vuelve a solicitar el código e intenta de nuevo.',
       }
     }
 

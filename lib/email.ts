@@ -256,6 +256,20 @@ export async function sendPasswordResetEmail({
   await sendEmail({ to, subject: 'Restablecer contraseña — ARK Workshop', html })
 }
 
+export async function sendPortalOtpEmail({ to, code }: { to: string; code: string }) {
+  const body = `
+    <p style="margin:0 0 18px;font-size:15px;color:#4B5563;line-height:1.7;">
+      Usa este código para confirmar tu correo y crear tu acceso al portal de clientes de ARK Workshop.
+    </p>
+    <p style="margin:0 0 28px;text-align:center;font-size:34px;font-weight:700;letter-spacing:0.3em;color:#111827;">
+      ${code}
+    </p>
+    ${securityNotice('Este código expira en 10 minutos. Si no lo solicitaste, ignora este correo: nadie puede acceder sin él.')}
+  `
+  const html = arkEmailLayout('Confirma tu correo', body, '🔐')
+  await sendEmail({ to, subject: `${code} es tu código de verificación — ARK Workshop`, html })
+}
+
 export async function sendLicenseExpiryTodayEmail({
   to,
   workshopName,

@@ -200,6 +200,30 @@ function SignupStep({
       </div>
 
       <div className="space-y-1">
+        <label htmlFor="code" className="text-sm font-medium text-gray-700">
+          Código de verificación
+        </label>
+        <input
+          id="code"
+          name="code"
+          type="text"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]{6}"
+          maxLength={6}
+          required
+          autoFocus
+          placeholder="6 dígitos"
+          className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm tracking-widest
+                     focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent
+                     placeholder:text-gray-400 placeholder:tracking-normal"
+        />
+        <p className="text-xs text-gray-500">
+          Te enviamos un código a tu correo. Vence en 10 minutos.
+        </p>
+      </div>
+
+      <div className="space-y-1">
         <label htmlFor="password" className="text-sm font-medium text-gray-700">
           Contraseña
         </label>
@@ -209,7 +233,6 @@ function SignupStep({
           type="password"
           autoComplete="new-password"
           required
-          autoFocus
           minLength={8}
           placeholder="Mínimo 8 caracteres"
           className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm
