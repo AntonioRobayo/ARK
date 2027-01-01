@@ -167,12 +167,7 @@ export function ReceptionForm({ customerId, vehicleId, appointmentId, currentMil
             type="number"
             min={currentMileage ?? 0}
             defaultValue={currentMileage ?? ''}
-            onInput={e => e.currentTarget.setCustomValidity('')}
-            onInvalid={e => {
-              if (e.currentTarget.validity.rangeUnderflow) {
-                e.currentTarget.setCustomValidity(`No puede ser menor al kilometraje actual (${currentMileage ?? 0} km).`)
-              }
-            }}
+            data-error-underflow={`El kilometraje no puede ser menor al actual (${(currentMileage ?? 0).toLocaleString('es-CO')} km).`}
             className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
             placeholder="ej. 12500"
           />
