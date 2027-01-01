@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { getSiteUrl } from '@/lib/siteUrl'
+import { requirePlatformAdmin } from '@/lib/superadmin-guard'
 
 function toSlug(text: string) {
   return text
@@ -15,6 +16,7 @@ function toSlug(text: string) {
 }
 
 export async function createTenantAndInvite(formData: FormData) {
+  await requirePlatformAdmin()
   const supabase = await createClient()
   const adminClient = createAdminClient()
 

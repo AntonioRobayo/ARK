@@ -2,10 +2,12 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
+import { requirePlatformAdmin } from '@/lib/superadmin-guard'
 
 // ── Countries ─────────────────────────────────────────────────────────────────
 
 export async function toggleCountry(code: string, isActive: boolean) {
+  await requirePlatformAdmin()
   const supabase = createAdminClient()
   const { error } = await supabase
     .from('countries')
@@ -16,6 +18,7 @@ export async function toggleCountry(code: string, isActive: boolean) {
 }
 
 export async function addCountry(formData: FormData) {
+  await requirePlatformAdmin()
   const supabase = createAdminClient()
   const code = (formData.get('code') as string).toUpperCase().trim()
   const { error } = await supabase.from('countries').insert({
@@ -33,6 +36,7 @@ export async function addCountry(formData: FormData) {
 // ── Currencies ────────────────────────────────────────────────────────────────
 
 export async function updateCurrencyRate(code: string, formData: FormData) {
+  await requirePlatformAdmin()
   const supabase = createAdminClient()
   const rate = formData.get('usd_rate')
   const usd_rate = rate ? Number(rate) : null
@@ -45,6 +49,7 @@ export async function updateCurrencyRate(code: string, formData: FormData) {
 }
 
 export async function toggleCurrency(code: string, isActive: boolean) {
+  await requirePlatformAdmin()
   const supabase = createAdminClient()
   const { error } = await supabase
     .from('currencies')
@@ -57,6 +62,7 @@ export async function toggleCurrency(code: string, isActive: boolean) {
 // ── App Catalogs ──────────────────────────────────────────────────────────────
 
 export async function addCatalogEntry(formData: FormData) {
+  await requirePlatformAdmin()
   const supabase = createAdminClient()
   const cat = formData.get('category') as string
   const { error } = await supabase.from('global_catalog').insert({
@@ -74,12 +80,14 @@ export async function addCatalogEntry(formData: FormData) {
 }
 
 export async function toggleCatalogEntry(id: string, isActive: boolean) {
+  await requirePlatformAdmin()
   const supabase = createAdminClient()
   await supabase.from('global_catalog').update({ is_active: !isActive }).eq('id', id)
   redirect('/superadmin/catalogs?tab=app_catalogs')
 }
 
 export async function updateCatalogEntry(formData: FormData) {
+  await requirePlatformAdmin()
   const supabase = createAdminClient()
   const id  = formData.get('id') as string
   const cat = formData.get('category') as string
@@ -96,6 +104,7 @@ export async function updateCatalogEntry(formData: FormData) {
 // ── Unit Catalog ──────────────────────────────────────────────────────────────
 
 export async function addUnit(formData: FormData) {
+  await requirePlatformAdmin()
   const supabase = createAdminClient()
   const { error } = await supabase.from('unit_catalog').insert({
     key:        (formData.get('key') as string).toLowerCase().trim().replace(/\s+/g, '_'),
@@ -110,12 +119,14 @@ export async function addUnit(formData: FormData) {
 }
 
 export async function toggleUnit(id: string, isActive: boolean) {
+  await requirePlatformAdmin()
   const supabase = createAdminClient()
   await supabase.from('unit_catalog').update({ is_active: !isActive }).eq('id', id)
   redirect('/superadmin/catalogs?tab=units')
 }
 
 export async function updateUnit(formData: FormData) {
+  await requirePlatformAdmin()
   const supabase = createAdminClient()
   const id = formData.get('id') as string
   const { error } = await supabase.from('unit_catalog').update({
@@ -129,6 +140,7 @@ export async function updateUnit(formData: FormData) {
 }
 
 export async function addCurrency(formData: FormData) {
+  await requirePlatformAdmin()
   const supabase = createAdminClient()
   const code = (formData.get('code') as string).toUpperCase().trim()
   const rateRaw = formData.get('usd_rate')

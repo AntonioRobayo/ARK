@@ -2,6 +2,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
+import { requirePlatformAdmin } from '@/lib/superadmin-guard'
 
 function localToUTC(localDatetime: string, tzOffsetMinutes: number): string {
   // localDatetime is "YYYY-MM-DDTHH:MM" (no timezone), tzOffsetMinutes is offset from UTC
@@ -10,6 +11,7 @@ function localToUTC(localDatetime: string, tzOffsetMinutes: number): string {
 }
 
 export async function createAnnouncement(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
 
   const title         = formData.get('title') as string
@@ -33,6 +35,7 @@ export async function createAnnouncement(formData: FormData) {
 }
 
 export async function toggleAnnouncement(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
   const id       = formData.get('id') as string
   const isActive = formData.get('is_active') === 'true'

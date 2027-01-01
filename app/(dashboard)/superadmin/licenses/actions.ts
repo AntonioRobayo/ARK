@@ -3,8 +3,10 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
+import { requirePlatformAdmin } from '@/lib/superadmin-guard'
 
 export async function createLicensePlan(formData: FormData) {
+  await requirePlatformAdmin()
   const supabase = createAdminClient()
 
   const minMonthly = Number(formData.get('min_monthly') || 0)
@@ -32,6 +34,7 @@ export async function createLicensePlan(formData: FormData) {
 }
 
 export async function updateLicensePlan(id: string, formData: FormData) {
+  await requirePlatformAdmin()
   const supabase = createAdminClient()
 
   const minMonthly2 = Number(formData.get('min_monthly') || 0)

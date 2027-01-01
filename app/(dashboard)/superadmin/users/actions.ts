@@ -4,8 +4,10 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { sendPasswordResetEmail } from '@/lib/email'
 import { getSiteUrl } from '@/lib/siteUrl'
+import { requirePlatformAdmin } from '@/lib/superadmin-guard'
 
 export async function sendRecoveryLink(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
   const email = formData.get('email') as string
 

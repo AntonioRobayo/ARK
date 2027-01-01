@@ -2,8 +2,10 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
+import { requirePlatformAdmin } from '@/lib/superadmin-guard'
 
 export async function createCampaign(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
 
   const placementId        = formData.get('placement_id') as string
@@ -44,6 +46,7 @@ export async function createCampaign(formData: FormData) {
 }
 
 export async function toggleCampaign(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
   const id       = formData.get('id') as string
   const isActive = formData.get('is_active') === 'true'
@@ -55,6 +58,7 @@ export async function toggleCampaign(formData: FormData) {
 }
 
 export async function createPlacement(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
 
   const name            = formData.get('name') as string
@@ -81,6 +85,7 @@ export async function createPlacement(formData: FormData) {
 }
 
 export async function togglePlacement(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
   const id       = formData.get('id') as string
   const isActive = formData.get('is_active') === 'true'

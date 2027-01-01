@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { sendPasswordResetEmail } from '@/lib/email'
 import { getSiteUrl } from '@/lib/siteUrl'
+import { requirePlatformAdmin } from '@/lib/superadmin-guard'
 
 async function logEvent(tenantId: string, event: string, details?: object) {
   try {
@@ -21,6 +22,7 @@ async function logEvent(tenantId: string, event: string, details?: object) {
 }
 
 export async function updateTenant(id: string, formData: FormData) {
+  await requirePlatformAdmin()
   const supabase = await createClient()
   const adminClient = createAdminClient()
 
@@ -62,6 +64,7 @@ export async function updateTenant(id: string, formData: FormData) {
 }
 
 export async function extendLicense(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
   const id   = formData.get('id') as string
   const days = parseInt(formData.get('days') as string, 10)
@@ -97,6 +100,7 @@ export async function extendLicense(formData: FormData) {
 }
 
 export async function resetUserPassword(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
   const email    = formData.get('email') as string
   const tenantId = formData.get('tenant_id') as string
@@ -129,6 +133,7 @@ export async function resetUserPassword(formData: FormData) {
 }
 
 export async function generateImpersonateLink(email: string): Promise<{ url?: string; error?: string }> {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
   const { data, error } = await adminClient.auth.admin.generateLink({
     type: 'magiclink',
@@ -139,6 +144,7 @@ export async function generateImpersonateLink(email: string): Promise<{ url?: st
 }
 
 export async function inviteAdmin(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
   const tenantId = formData.get('tenant_id') as string
   const email    = (formData.get('email') as string)?.trim().toLowerCase()
@@ -219,6 +225,7 @@ export async function inviteAdmin(formData: FormData) {
 }
 
 export async function revokeInvite(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
   const userId   = formData.get('user_id') as string
   const tenantId = formData.get('tenant_id') as string
@@ -229,6 +236,7 @@ export async function revokeInvite(formData: FormData) {
 }
 
 export async function resendInvite(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
   const userId   = formData.get('user_id') as string
   const email    = formData.get('email') as string
@@ -251,6 +259,7 @@ export async function resendInvite(formData: FormData) {
 }
 
 export async function removeMember(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
   const userId   = formData.get('user_id') as string
   const tenantId = formData.get('tenant_id') as string
@@ -274,6 +283,7 @@ export async function removeMember(formData: FormData) {
 }
 
 export async function saveDafactApiKey(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
   const tenantId = formData.get('tenant_id') as string
   const apiKey = (formData.get('dafact_api_key') as string)?.trim()
@@ -292,6 +302,7 @@ export async function saveDafactApiKey(formData: FormData) {
 }
 
 export async function clearDafactApiKey(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
   const tenantId = formData.get('tenant_id') as string
   if (!tenantId) return
@@ -310,6 +321,7 @@ export async function clearDafactApiKey(formData: FormData) {
 }
 
 export async function toggleTenantStatus(formData: FormData) {
+  await requirePlatformAdmin()
   const adminClient = createAdminClient()
   const id        = formData.get('id') as string
   const isActive  = formData.get('is_active') === 'true'
