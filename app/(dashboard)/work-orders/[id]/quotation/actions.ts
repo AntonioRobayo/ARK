@@ -7,31 +7,31 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { checkPermission } from '@/lib/permissions'
 import { getSiteUrl } from '@/lib/siteUrl'
+import { getActorTenant, getOwnedQuotation, getOwnedWorkOrder, isUuid } from '@/lib/tenant-guard'
 
 export async function upsertQuotation(formData: FormData) {
-  const supabase = await createClient()
+  // El taller sale del perfil del usuario; el tenant_id del formulario se ignora.
+  const actor = await getActorTenant()
+  if (!actor) return
 
-  const workOrderId = formData.get('work_order_id') as string
-  const tenantId    = formData.get('tenant_id') as string
+  const adminClient = createAdminClient()
   const quotationId = formData.get('quotation_id') as string | null
   const notes = (formData.get('notes') as string)?.trim() || null
 
-  if (!tenantId) return
-
-  // Auth + RPC in parallel when creating
-  const adminClient = createAdminClient()
+  const ot = await getOwnedWorkOrder(adminClient, formData.get('work_order_id'), actor.tenantId)
+  if (!ot) return
+  const workOrderId = ot.id
 
   if (!quotationId) {
-    const [{ data: { user } }, { count }, { data: otRow }] = await Promise.all([
-      supabase.auth.getUser(),
-      adminClient.from('quotation').select('id', { count: 'exact', head: true }).eq('work_order_id', workOrderId),
-      adminClient.from('work_order').select('number').eq('id', workOrderId).single(),
-    ])
-    if (!user) redirect('/auth/login')
+    const { count } = await adminClient
+      .from('quotation')
+      .select('id', { count: 'exact', head: true })
+      .eq('work_order_id', workOrderId)
+      .eq('tenant_id', actor.tenantId)
     const seq = (count ?? 0) + 1
-    const quotationNumber = `${otRow?.number}-COT-${seq}`
+    const quotationNumber = `${ot.number}-COT-${seq}`
     await adminClient.from('quotation').insert({
-      tenant_id: tenantId,
+      tenant_id: actor.tenantId,
       work_order_id: workOrderId,
       number: quotationNumber,
       status: 'draft',
@@ -40,12 +40,12 @@ export async function upsertQuotation(formData: FormData) {
       discount_amount: 0,
       total: 0,
       notes,
-      created_by: user.id,
+      created_by: actor.userId,
     })
   } else {
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) redirect('/auth/login')
-    await adminClient.from('quotation').update({ notes }).eq('id', quotationId)
+    const quotation = await getOwnedQuotation(adminClient, quotationId, actor.tenantId)
+    if (!quotation || quotation.work_order_id !== workOrderId) return
+    await adminClient.from('quotation').update({ notes }).eq('id', quotation.id).eq('tenant_id', actor.tenantId)
   }
 
   revalidatePath(`/work-orders/${workOrderId}`)
@@ -53,13 +53,14 @@ export async function upsertQuotation(formData: FormData) {
 }
 
 export async function addQuotationItem(formData: FormData) {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/auth/login')
+  const actor = await getActorTenant()
+  if (!actor) return
 
   const adminClient = createAdminClient()
-  const quotationId   = formData.get('quotation_id') as string
-  const workOrderId   = formData.get('work_order_id') as string
+  const quotation = await getOwnedQuotation(adminClient, formData.get('quotation_id'), actor.tenantId)
+  if (!quotation) return
+  const quotationId   = quotation.id
+  const workOrderId   = quotation.work_order_id as string
   const description   = (formData.get('description') as string).trim()
   const brand         = (formData.get('brand') as string)?.trim() || null
   const reference     = (formData.get('reference') as string)?.trim() || null
@@ -69,9 +70,17 @@ export async function addQuotationItem(formData: FormData) {
   const taxRateSnapshot = Number(formData.get('tax_rate') ?? 0)
   const discountPct   = Number(formData.get('discount_pct') ?? 0)
   const currentTotal  = Number(formData.get('current_total') ?? 0)
-  const inventoryItemId = (formData.get('inventory_item_id') as string) || null
+  let inventoryItemId = (formData.get('inventory_item_id') as string) || null
 
   if (unitPrice <= 0 || quantity <= 0) return
+
+  // El ítem de inventario debe ser del mismo taller; si no, se ignora el vínculo.
+  if (inventoryItemId) {
+    const { data: invItem } = isUuid(inventoryItemId)
+      ? await adminClient.from('inventory_item').select('id').eq('id', inventoryItemId).eq('tenant_id', actor.tenantId).maybeSingle()
+      : { data: null }
+    if (!invItem) inventoryItemId = null
+  }
 
   const subtotalBeforeDiscount = quantity * unitPrice
   const discountAmount = subtotalBeforeDiscount * (discountPct / 100)
@@ -97,43 +106,50 @@ export async function addQuotationItem(formData: FormData) {
       is_customer_supplied: false,
       ...(inventoryItemId ? { inventory_item_id: inventoryItemId } : {}),
     }),
-    adminClient.from('quotation').update({ subtotal: newTotal, total: newTotal }).eq('id', quotationId),
+    adminClient.from('quotation').update({ subtotal: newTotal, total: newTotal }).eq('id', quotationId).eq('tenant_id', actor.tenantId),
   ])
 
   revalidatePath(`/work-orders/${workOrderId}/quotation`)
 }
 
 export async function removeQuotationItem(formData: FormData) {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/auth/login')
+  const actor = await getActorTenant()
+  if (!actor) return
 
   const adminClient = createAdminClient()
+  const quotation = await getOwnedQuotation(adminClient, formData.get('quotation_id'), actor.tenantId)
+  if (!quotation) return
+  const quotationId  = quotation.id
+  const workOrderId  = quotation.work_order_id as string
   const itemId       = formData.get('item_id') as string
-  const quotationId  = formData.get('quotation_id') as string
-  const workOrderId  = formData.get('work_order_id') as string
+  if (!isUuid(itemId)) return
   const itemSubtotal = Number(formData.get('item_subtotal') ?? 0)
   const currentTotal = Number(formData.get('current_total') ?? 0)
   const newTotal     = Math.max(0, currentTotal - itemSubtotal)
 
   // Delete item + update totals in parallel
   await Promise.all([
-    adminClient.from('quotation_item').delete().eq('id', itemId),
-    adminClient.from('quotation').update({ subtotal: newTotal, total: newTotal }).eq('id', quotationId),
+    adminClient.from('quotation_item').delete().eq('id', itemId).eq('quotation_id', quotationId),
+    adminClient.from('quotation').update({ subtotal: newTotal, total: newTotal }).eq('id', quotationId).eq('tenant_id', actor.tenantId),
   ])
 
   revalidatePath(`/work-orders/${workOrderId}/quotation`)
 }
 
+const MANUAL_QUOTATION_STATUSES = ['sent', 'approved', 'rejected']
+
 export async function changeQuotationStatus(formData: FormData) {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/auth/login')
+  const actor = await getActorTenant()
+  if (!actor) return
+  const user = { id: actor.userId }
 
   const adminClient = createAdminClient()
-  const quotationId = formData.get('quotation_id') as string
-  const workOrderId = formData.get('work_order_id') as string
+  const ownedQuotation = await getOwnedQuotation(adminClient, formData.get('quotation_id'), actor.tenantId)
+  if (!ownedQuotation) return
+  const quotationId = ownedQuotation.id
+  const workOrderId = ownedQuotation.work_order_id as string
   const newStatus = formData.get('status') as string
+  if (!MANUAL_QUOTATION_STATUSES.includes(newStatus)) return
 
   const responseToken = newStatus === 'sent' ? crypto.randomUUID() : undefined
   const update: Record<string, any> = { status: newStatus }
@@ -143,7 +159,7 @@ export async function changeQuotationStatus(formData: FormData) {
     update.response_token = responseToken
   }
 
-  await adminClient.from('quotation').update(update).eq('id', quotationId)
+  await adminClient.from('quotation').update(update).eq('id', quotationId).eq('tenant_id', actor.tenantId)
 
   if (newStatus === 'approved') await authorizeOnApproval(adminClient, workOrderId, user.id)
 
@@ -221,22 +237,26 @@ export async function releaseReservation(formData: FormData) {
   const canRelease = await checkPermission('inventory.release_reservations')
   if (!canRelease) return
 
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/auth/login')
+  const actor = await getActorTenant()
+  if (!actor) return
+  const user = { id: actor.userId }
 
   const adminClient = createAdminClient()
   const reservationId = formData.get('reservation_id') as string
-  const workOrderId   = formData.get('work_order_id') as string
+  if (!isUuid(reservationId)) return
 
   const { data: reservation } = await adminClient
     .from('inventory_reservation')
-    .select('id, item_id, quantity_reserved, tenant_id, inventory_item:item_id(name)')
+    .select('id, item_id, quantity_reserved, tenant_id, work_order_id, inventory_item:item_id(name)')
     .eq('id', reservationId)
+    .eq('tenant_id', actor.tenantId)
     .eq('status', 'active')
     .single()
 
   if (!reservation) return
+  const workOrderId = (reservation.work_order_id as string | null)
+    ?? (await getOwnedWorkOrder(adminClient, formData.get('work_order_id'), actor.tenantId))?.id
+  if (!workOrderId) return
 
   const itemName = (Array.isArray(reservation.inventory_item)
     ? reservation.inventory_item[0]
