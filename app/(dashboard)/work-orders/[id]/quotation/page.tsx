@@ -76,7 +76,7 @@ export default async function QuotationPage({
       .order('name'),
     admin
       .from('work_order_finding')
-      .select('id, description, severity, status, customer_response')
+      .select('id, description, severity, status, customer_response, notified_at')
       .eq('work_order_id', id)
       .order('created_at', { ascending: true }),
   ])

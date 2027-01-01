@@ -86,7 +86,7 @@ export function PendingResponses({ otId, findings, quotations }: {
     }
   }
 
-  const waiting = findings.filter((f) => f.status === 'notified' && f.response_token)
+  const waiting = findings.filter((f) => !f.customer_response && f.response_token)
   for (const token of new Set(waiting.map((f) => f.response_token as string))) {
     const count = waiting.filter((f) => f.response_token === token).length
     requests.push({

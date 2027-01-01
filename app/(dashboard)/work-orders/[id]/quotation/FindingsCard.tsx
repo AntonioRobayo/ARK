@@ -6,6 +6,7 @@ export interface QuotableFinding {
   severity: string | null
   status: string
   customer_response: string | null
+  notified_at: string | null
 }
 
 interface LinkedItem {
@@ -36,7 +37,7 @@ const QUOTE_STATUS: Record<string, string> = {
 function response(f: QuotableFinding) {
   if (f.customer_response === 'approve_quote') return { label: 'Cliente pidió cotizar', color: 'bg-emerald-50 text-emerald-700' }
   if (f.customer_response && f.customer_response !== 'pending') return { label: 'Cliente: dejar como nota', color: 'bg-gray-100 text-gray-500' }
-  if (f.status === 'notified') return { label: 'Esperando respuesta', color: 'bg-blue-50 text-blue-700' }
+  if (f.notified_at) return { label: 'Esperando respuesta', color: 'bg-blue-50 text-blue-700' }
   return { label: 'Sin notificar al cliente', color: 'bg-gray-100 text-gray-500' }
 }
 
@@ -61,7 +62,7 @@ export default function FindingsCard({ findings, quotations, quoteHref }: {
       return [{ label: `En ${q.number.split('-').slice(-2).join('-')} · ${state}`, dead }]
     })
     const covered = quotes.some(q => !q.dead)
-    const pending = !covered && f.customer_response === 'approve_quote'
+    const pending = !covered && f.customer_response === 'approve_quote' && f.status !== 'resolved'
     return { f, quotes, covered, pending }
   }).sort((a, b) => Number(b.pending) - Number(a.pending) || Number(a.covered) - Number(b.covered))
 
@@ -92,7 +93,8 @@ export default function FindingsCard({ findings, quotations, quoteHref }: {
                       {q.label}
                     </span>
                   ))}
-                  {!covered && (
+                  {f.status === 'resolved' && <span className="px-1.5 py-0.5 rounded bg-gray-200 text-gray-700">Resuelto</span>}
+                  {!covered && f.status !== 'resolved' && (
                     <span className={`px-1.5 py-0.5 rounded ${pending ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-500'}`}>
                       {pending ? 'Falta cotizar' : 'Sin cotizar'}
                     </span>

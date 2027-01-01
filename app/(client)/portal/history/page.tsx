@@ -55,7 +55,7 @@ export default async function HistorySearchPage({
         .eq('owner_user_id', user.id),
       admin
         .from('work_order')
-        .select('id, number, vehicle_id, customer_id, tenant_id, created_at, closed_at, delivered_at, reception_mileage, reception_notes, quotation(status, quotation_item(description, brand, reference, quantity, authorization_status, customer_response)), work_order_finding(description, status), work_order_customer_part(description, quantity)')
+        .select('id, number, vehicle_id, customer_id, tenant_id, created_at, closed_at, delivered_at, reception_mileage, reception_notes, quotation(status, quotation_item(description, brand, reference, quantity, authorization_status, customer_response)), work_order_finding(description, notified_at), work_order_customer_part(description, quantity)')
         .in('vehicle_id', ids)
         .neq('status', 'cancelled'),
     ])
@@ -112,7 +112,7 @@ export default async function HistorySearchPage({
         lines: [
           ...authorized,
           ...(o.work_order_finding ?? [])
-            .filter((f: any) => f.status === 'notified' || f.status === 'responded')
+            .filter((f: any) => f.notified_at)
             .map((f: any) => ({ text: f.description, detail: 'Hallazgo' })),
           ...(o.work_order_customer_part ?? [])
             .map((p: any) => ({ text: p.description, detail: previous ? 'Repuesto entregado por el dueño anterior' : 'Repuesto que entregaste' })),

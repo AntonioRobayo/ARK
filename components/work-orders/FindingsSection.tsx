@@ -1,7 +1,8 @@
 'use client'
 
 import { useState, useTransition, useOptimistic } from 'react'
-import { addFinding, deleteFinding, updateFinding, notifyCustomerFindings } from '@/app/(dashboard)/work-orders/[id]/actions'
+import { addFinding, deleteFinding, updateFinding, notifyCustomerFindings, setFindingResolved } from '@/app/(dashboard)/work-orders/[id]/actions'
+import { FINDING_STATUS, RESOLVABLE } from '@/lib/findings'
 
 const SEVERITY_LABEL: Record<string, string> = {
   minor:    'Menor',
@@ -13,19 +14,6 @@ const SEVERITY_COLOR: Record<string, string> = {
   moderate: 'bg-orange-50 text-orange-700 border-orange-200',
   critical: 'bg-red-50 text-red-700 border-red-200',
 }
-const STATUS_LABEL: Record<string, string> = {
-  pending:       'Pendiente',
-  notified:      'Notificado — esperando respuesta',
-  approve_quote: 'Cliente aprobó cotización',
-  note_only:     'Registrado como nota',
-}
-const STATUS_COLOR: Record<string, string> = {
-  pending:       'text-gray-400',
-  notified:      'text-blue-500',
-  approve_quote: 'text-emerald-600 font-medium',
-  note_only:     'text-purple-600',
-}
-
 export interface Finding {
   id: string
   description: string
@@ -57,8 +45,9 @@ export function FindingsSection({ otId, findings, customerEmail, customerName, o
     (state: Finding[], item: Finding) => [...state, item],
   )
 
-  const pendingCount  = optimisticFindings.filter(f => f.status === 'pending').length
-  const notifiedCount = optimisticFindings.filter(f => f.status === 'notified').length
+  // What was sent and answered comes from the dates: the status keeps moving after that
+  const pendingCount  = optimisticFindings.filter(f => !f.notified_at && !f.customer_responded_at && ['pending', 'quoted', 'quote_sent'].includes(f.status)).length
+  const notifiedCount = optimisticFindings.filter(f => f.notified_at && !f.customer_responded_at).length
   const hasFindings   = optimisticFindings.length > 0
 
   const handleAdd = (e: React.FormEvent<HTMLFormElement>) => {
@@ -102,6 +91,14 @@ export function FindingsSection({ otId, findings, customerEmail, customerName, o
     fd.append('finding_id', findingId)
     fd.append('ot_id', otId)
     startTransition(() => { deleteFinding(fd) })
+  }
+
+  const handleResolve = (findingId: string, resolved: boolean) => {
+    const fd = new FormData()
+    fd.append('finding_id', findingId)
+    fd.append('ot_id', otId)
+    fd.append('resolved', resolved ? '1' : '0')
+    startTransition(() => setFindingResolved(fd))
   }
 
   return (
@@ -185,14 +182,24 @@ export function FindingsSection({ otId, findings, customerEmail, customerName, o
                 </span>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm text-gray-700">{f.description}</p>
-                  <p className={`text-xs mt-0.5 ${STATUS_COLOR[f.status] ?? 'text-gray-400'}`}>
-                    {STATUS_LABEL[f.status] ?? f.status}
+                  <p className={`text-xs mt-0.5 ${FINDING_STATUS[f.status]?.color ?? 'text-gray-400'}`}>
+                    {FINDING_STATUS[f.status]?.label ?? f.status}
                     {f.customer_responded_at && (
                       <span className="text-gray-400 font-normal">
-                        {' '}· {new Date(f.customer_responded_at).toLocaleDateString('es-CO', { day: '2-digit', month: 'short' })}
+                        {' '}· respondió {new Date(f.customer_responded_at).toLocaleDateString('es-CO', { day: '2-digit', month: 'short' })}
                       </span>
                     )}
                   </p>
+                  {(RESOLVABLE.includes(f.status) || f.status === 'resolved') && (
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={() => handleResolve(f.id, f.status !== 'resolved')}
+                      className="text-xs mt-1 text-gray-400 underline hover:text-gray-700 disabled:opacity-50"
+                    >
+                      {f.status === 'resolved' ? 'Reabrir' : 'Marcar resuelto'}
+                    </button>
+                  )}
                 </div>
                 {isPendingFinding && (
                   <div className="flex-shrink-0 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -220,7 +227,7 @@ export function FindingsSection({ otId, findings, customerEmail, customerName, o
                   </div>
                 )}
                 {!isPendingFinding && (
-                  <span className="flex-shrink-0 text-gray-300 mt-0.5" title="Bloqueado — ya notificado al cliente">
+                  <span className="flex-shrink-0 text-gray-300 mt-0.5" title="Bloqueado — ya notificado o cotizado">
                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                     </svg>

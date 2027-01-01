@@ -19,14 +19,14 @@ export async function GET(req: NextRequest) {
   if (action === 'load') {
     const { data: findings } = await admin
       .from('work_order_finding')
-      .select('id, description, severity, status, work_order_id')
+      .select('id, description, severity, status, customer_response, work_order_id')
       .eq('response_token', token)
 
     if (!findings || findings.length === 0) {
       return NextResponse.json({ alreadyResponded: true })
     }
 
-    const alreadyResponded = findings.every(f => f.status !== 'notified')
+    const alreadyResponded = findings.every(f => f.customer_response !== null)
 
     const otId = findings[0].work_order_id
     const { data: ot } = await admin
@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
     .from('work_order_finding')
     .select('id, status, work_order_id')
     .eq('response_token', token)
-    .eq('status', 'notified')
+    .is('customer_response', null)
 
   if (!findings || findings.length === 0) {
     return NextResponse.json({ error: 'already_responded' }, { status: 409 })
@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
     admin
       .from('work_order_finding')
       .update({
-        status:                 decisions[f.id],
+        status:                 decisions[f.id] === 'approve_quote' ? 'to_quote' : 'noted',
         customer_response:      decisions[f.id],
         customer_responded_at:  now,
       })

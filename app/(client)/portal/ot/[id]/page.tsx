@@ -149,7 +149,7 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
       .from('work_order_finding')
       .select('id, description, severity, customer_response, status, notified_at, customer_responded_at, response_token')
       .eq('work_order_id', id)
-      .in('status', ['notified', 'responded'])
+      .not('notified_at', 'is', null)
       .order('created_at', { ascending: true }),
     adminClient
       .from('work_order_drive_attachment')

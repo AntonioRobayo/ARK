@@ -137,7 +137,7 @@ export default async function PortalHomePage() {
   if (activeOTs.length > 0) {
     const otIds = activeOTs.map((o: any) => o.id as string)
     const [{ data: findingRows }, { data: quotationRows }] = await Promise.all([
-      adminClient.from('work_order_finding').select('work_order_id').in('work_order_id', otIds).eq('status', 'notified'),
+      adminClient.from('work_order_finding').select('work_order_id').in('work_order_id', otIds).not('notified_at', 'is', null).is('customer_response', null),
       adminClient.from('quotation').select('work_order_id, quotation_item(customer_response)').in('work_order_id', otIds).eq('status', 'sent'),
     ])
     for (const f of findingRows ?? []) waiting.add(f.work_order_id)

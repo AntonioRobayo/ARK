@@ -438,6 +438,30 @@ export async function updateFinding(formData: FormData) {
   revalidatePath(`/work-orders/${otId}`)
 }
 
+export async function setFindingResolved(formData: FormData) {
+  const actor = await getActorTenant()
+  if (!actor) redirect('/dashboard')
+
+  const admin = createAdminClient()
+  const resolved = formData.get('resolved') === '1'
+  const { data: finding } = await admin.from('work_order_finding')
+    .update({ resolved_at: resolved ? new Date().toISOString() : null, resolved_by: resolved ? actor.userId : null })
+    .eq('id', formData.get('finding_id') as string)
+    .eq('tenant_id', actor.tenantId)
+    .select('work_order_id, description')
+    .maybeSingle()
+  if (!finding) return
+
+  await admin.from('tenant_audit_log').insert({
+    tenant_id: actor.tenantId,
+    event: resolved ? 'finding.resolved' : 'finding.reopened',
+    actor_id: actor.userId,
+    details: { work_order_id: finding.work_order_id, description: finding.description },
+  })
+
+  revalidatePath(`/work-orders/${finding.work_order_id}`)
+}
+
 export async function notifyReception(formData: FormData) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -539,12 +563,14 @@ export async function notifyCustomerFindings(formData: FormData) {
 
   if (!customer?.email) redirect(`/work-orders/${otId}?error=no_customer_email`)
 
-  // Get pending findings
+  // Findings never sent, including any already added to a quotation
   const { data: findings } = await admin
     .from('work_order_finding')
     .select('id, description, severity')
     .eq('work_order_id', otId)
-    .eq('status', 'pending')
+    .is('notified_at', null)
+    .is('customer_response', null)
+    .in('status', ['pending', 'quoted', 'quote_sent'])
 
   if (!findings || findings.length === 0) redirect(`/work-orders/${otId}?error=no_pending_findings`)
 

@@ -195,6 +195,8 @@ export default async function WorkOrderDetailPage({
   const AUDIT_EVENT_LABEL: Record<string, string> = {
     'finding.added':                 'Hallazgo registrado',
     'finding.notified':              'Hallazgos notificados al cliente',
+    'finding.resolved':              'Hallazgo resuelto',
+    'finding.reopened':              'Hallazgo reabierto',
     'finding.customer_approved':     'Cliente solicitó cotizar',
     'finding.customer_noted':        'Cliente registró como nota',
     'customer_part.added':           'Repuesto del cliente registrado',
@@ -223,7 +225,7 @@ export default async function WorkOrderDetailPage({
 
   // Hay respuestas del cliente pendientes (hallazgo notificado o cotización enviada)
   const awaitingCustomerResponse =
-    (findings ?? []).some(f => f.status === 'notified' && !f.customer_responded_at) ||
+    (findings ?? []).some(f => f.notified_at && !f.customer_responded_at) ||
     allQuotations.some(q => q.status === 'sent')
 
   return (
@@ -669,7 +671,7 @@ export default async function WorkOrderDetailPage({
                       {entry._type === 'audit' && (entry.event === 'finding.added' || entry.event === 'customer_part.added') && entry.details?.description && (
                         <p className="text-xs text-gray-400 mt-0.5 truncate">{entry.details.description}</p>
                       )}
-                      {entry._type === 'audit' && (entry.event === 'finding.customer_approved' || entry.event === 'finding.customer_noted') && entry.details?.description && (
+                      {entry._type === 'audit' && ['finding.customer_approved', 'finding.customer_noted', 'finding.resolved', 'finding.reopened'].includes(entry.event) && entry.details?.description && (
                         <p className="text-xs text-gray-400 mt-0.5 truncate">{entry.details.description}</p>
                       )}
                       {entry._type === 'audit' && entry.event === 'quotation.customer_responded' && (
