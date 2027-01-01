@@ -32,10 +32,10 @@ La app corre en `http://localhost:3000`.
 | `GOOGLE_CLIENT_ID` | Drive | Client ID del proyecto en Google Cloud |
 | `GOOGLE_CLIENT_SECRET` | Drive | Client secret de OAuth 2.0 |
 | `GOOGLE_REDIRECT_URI` | Drive | `https://tu-dominio.com/api/auth/google/callback` |
-| `GDRIVE_ENCRYPTION_KEY` | Drive | 32 bytes hex para cifrar el refresh token |
-| `CRON_SECRET` | Cron | Bearer token para rutas de cron jobs |
+| `GOOGLE_REFRESH_TOKEN` | Drive | Refresh token OAuth de la cuenta de Google que almacena los archivos (única para toda la instancia) |
+| `CRON_SECRET` | Cron | Obligatorio en producción: sin él `/api/cron/*` responde 503. Vercel lo envía como `Authorization: Bearer` al ejecutar el cron |
 
-Generar `GDRIVE_ENCRYPTION_KEY`:
+Generar `CRON_SECRET`:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
@@ -88,11 +88,11 @@ El almacenamiento de fotos y documentos usa Google Drive en lugar de Supabase St
 1. **Google Cloud Console** → crear proyecto, habilitar *Google Drive API*.
 2. **Credenciales OAuth 2.0** tipo "Aplicación web". Scope: `https://www.googleapis.com/auth/drive.file`.
 3. Agregar URI de redirección: `https://tu-dominio.com/api/auth/google/callback`.
-4. Poner `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` y `GDRIVE_ENCRYPTION_KEY` en el entorno.
+4. Poner `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` y `GOOGLE_REFRESH_TOKEN` en el entorno (solo en el gestor de variables de Vercel, nunca en el repositorio).
 
 ### Conectar un taller
 
-El dueño del taller va a **Configuración → Integraciones** y hace clic en "Conectar con Google Drive". El flujo OAuth guarda el refresh token cifrado (AES-256-GCM) en la tabla `tenants`. Al conectar se crea la carpeta raíz `ARK Workshop — [Nombre del taller]` en el Drive de la cuenta elegida.
+El dueño del taller va a **Configuración → Integraciones** y hace clic en "Conectar con Google Drive". Las subidas usan el refresh token global de `GOOGLE_REFRESH_TOKEN` (la tabla `tenants` no guarda tokens). Al conectar se crea la carpeta raíz `ARK Workshop — [Nombre del taller]` en el Drive de la cuenta elegida.
 
 ### Estructura de carpetas en Drive
 
