@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { redirect } from 'next/navigation'
+import { redirect, notFound } from 'next/navigation'
 
 /**
  * Guardas de aislamiento por taller para Server Actions que usan el admin client
@@ -54,4 +54,39 @@ export async function getOwnedQuotation(admin: AdminClient, quotationId: unknown
     .eq('tenant_id', tenantId)
     .maybeSingle()
   return data
+}
+
+/** Para páginas: taller del usuario con sesión; "no encontrado" si no tiene taller. */
+export async function getPageTenantId(): Promise<string> {
+  const actor = await getActorTenant()
+  if (!actor) notFound()
+  return actor.tenantId
+}
+
+/** Ítem de inventario, solo si pertenece al taller. */
+export async function getOwnedInventoryItem(admin: AdminClient, itemId: unknown, tenantId: string) {
+  if (!isUuid(itemId)) return null
+  const { data } = await admin
+    .from('inventory_item')
+    .select('id')
+    .eq('id', itemId)
+    .eq('tenant_id', tenantId)
+    .maybeSingle()
+  return data
+}
+
+/**
+ * El vehículo no tiene taller propio: pertenece al taller de sus clientes
+ * (vehicle.customer_id y/o vehicle_customer). True si alguno es del taller.
+ */
+export async function vehicleInTenant(admin: AdminClient, vehicleId: unknown, tenantId: string): Promise<boolean> {
+  if (!isUuid(vehicleId)) return false
+  const [{ data: vehicle }, { data: links }] = await Promise.all([
+    admin.from('vehicle').select('customer:customer_id(tenant_id)').eq('id', vehicleId).maybeSingle(),
+    admin.from('vehicle_customer').select('customer:customer_id(tenant_id)').eq('vehicle_id', vehicleId),
+  ])
+  const tenantOf = (c: unknown): string | undefined =>
+    (Array.isArray(c) ? c[0] : (c as { tenant_id?: string } | null))?.tenant_id
+  const owners = [tenantOf(vehicle?.customer), ...(links ?? []).map(l => tenantOf(l.customer))]
+  return owners.some(t => t === tenantId)
 }

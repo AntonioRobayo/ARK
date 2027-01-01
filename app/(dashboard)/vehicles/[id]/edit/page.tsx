@@ -1,5 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
+import { getPageTenantId, vehicleInTenant } from '@/lib/tenant-guard'
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { updateVehicle } from './actions'
@@ -28,6 +29,7 @@ export default async function EditVehiclePage({
     .single()
 
   if (!vehicle) notFound()
+  if (!(await vehicleInTenant(adminClient, vehicle.id, await getPageTenantId()))) notFound()
 
   const t = await getTranslations('vehicles')
   const [vehicleTypes, fuelTypes, vehicleBrands, vehicleModels] = await Promise.all([

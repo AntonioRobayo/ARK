@@ -19,6 +19,7 @@ import { AreaRouteSection } from '@/components/work-orders/AreaRouteSection'
 import type { WorkSessionEntry } from '@/components/work-orders/PhaseTimeLog'
 import { AutoRefreshOnce } from '@/components/work-orders/AutoRefreshOnce'
 import { AwaitingResponseRefresh } from '@/components/work-orders/AwaitingResponseRefresh'
+import { getPageTenantId } from '@/lib/tenant-guard'
 
 export default async function WorkOrderDetailPage({
   params,
@@ -117,6 +118,8 @@ export default async function WorkOrderDetailPage({
   ])
 
   if (!ot) notFound()
+  // La orden debe ser del taller del usuario (el admin client no pasa por RLS)
+  if (ot.tenant_id !== await getPageTenantId()) notFound()
 
   const [{ data: tenantUsers }, { data: assignments }] = await Promise.all([
     adminClient

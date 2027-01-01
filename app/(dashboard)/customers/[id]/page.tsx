@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
+import { getPageTenantId } from '@/lib/tenant-guard'
 import { getTranslations } from 'next-intl/server'
 import { getCatalog } from '@/lib/catalog'
 import { CatalogCombobox } from '@/components/CatalogCombobox'
@@ -26,7 +27,7 @@ export default async function CustomerDetailPage({
   const [{ data: customer }, docTypes, t] = await Promise.all([
     adminClient
       .from('customer')
-      .select('id, first_name, last_name, id_type, id_number, phone, email, address, notes, created_at')
+      .select('id, tenant_id, first_name, last_name, id_type, id_number, phone, email, address, notes, created_at')
       .eq('id', id)
       .single(),
     getCatalog('document_type'),
@@ -34,6 +35,7 @@ export default async function CustomerDetailPage({
   ])
 
   if (!customer) notFound()
+  if (customer.tenant_id !== await getPageTenantId()) notFound()
 
   const fullName = [customer.first_name, customer.last_name].filter(Boolean).join(' ')
 

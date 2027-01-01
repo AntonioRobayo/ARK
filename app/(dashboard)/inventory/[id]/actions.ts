@@ -5,18 +5,20 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { assertPermission } from '@/lib/require-permission'
+import { getActorTenant, getOwnedInventoryItem, isUuid } from '@/lib/tenant-guard'
 
 async function getAdmin() {
   await assertPermission('inventory.receive')
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/auth/login')
-  return createAdminClient()
+  const actor = await getActorTenant()
+  if (!actor) throw new Error('Sin taller asignado.')
+  return { admin: createAdminClient(), tenantId: actor.tenantId }
 }
 
 export async function addCompatibility(formData: FormData) {
-  const admin = await getAdmin()
-  const itemId   = formData.get('item_id') as string
+  const { admin, tenantId } = await getAdmin()
+  const item = await getOwnedInventoryItem(admin, formData.get('item_id'), tenantId)
+  if (!item) return
+  const itemId   = item.id
   const brand    = (formData.get('brand') as string).trim()
   const model    = (formData.get('model') as string)?.trim() || null
   const yearFrom = formData.get('year_from') ? Number(formData.get('year_from')) : null
@@ -33,14 +35,18 @@ export async function addCompatibility(formData: FormData) {
 }
 
 export async function removeCompatibility(compatId: string, itemId: string) {
-  const admin = await getAdmin()
-  await admin.from('inventory_item_compatibility').delete().eq('id', compatId)
+  const { admin, tenantId } = await getAdmin()
+  const item = await getOwnedInventoryItem(admin, itemId, tenantId)
+  if (!item || !isUuid(compatId)) return
+  await admin.from('inventory_item_compatibility').delete().eq('id', compatId).eq('item_id', item.id)
   revalidatePath(`/inventory/${itemId}`)
 }
 
 export async function updateItem(formData: FormData) {
-  const admin = await getAdmin()
-  const itemId      = formData.get('item_id') as string
+  const { admin, tenantId } = await getAdmin()
+  const item = await getOwnedInventoryItem(admin, formData.get('item_id'), tenantId)
+  if (!item) return
+  const itemId      = item.id
   const name        = (formData.get('name') as string).trim().toUpperCase()
   const sku         = (formData.get('sku') as string)?.trim() || null
   const brand       = (formData.get('brand') as string)?.trim() || null
@@ -54,7 +60,7 @@ export async function updateItem(formData: FormData) {
   await admin.from('inventory_item').update({
     name, sku, brand, internal_code: internalCode, barcode, sale_price: salePrice,
     cost_price: costPrice, min_stock: minStock, description,
-  }).eq('id', itemId)
+  }).eq('id', itemId).eq('tenant_id', tenantId)
 
   revalidatePath(`/inventory/${itemId}`)
   revalidatePath('/inventory')

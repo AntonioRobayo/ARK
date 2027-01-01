@@ -4,14 +4,14 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
+import { getActorTenant, isUuid } from '@/lib/tenant-guard'
 
 export async function updateCustomer(formData: FormData) {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/auth/login')
+  const actor = await getActorTenant()
+  if (!actor) return
 
   const customerId = formData.get('customer_id') as string
-  if (!customerId) return
+  if (!isUuid(customerId)) return
 
   const adminClient = createAdminClient()
 
@@ -28,6 +28,7 @@ export async function updateCustomer(formData: FormData) {
       notes:      (formData.get('notes') as string)?.trim() || null,
     })
     .eq('id', customerId)
+    .eq('tenant_id', actor.tenantId)
 
   if (error) {
     redirect(`/customers/${customerId}?error=` + encodeURIComponent(error.message))
