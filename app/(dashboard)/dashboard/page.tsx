@@ -6,8 +6,14 @@ import { STATUS_COLOR, STATUS_LABEL } from '@/lib/work-order-utils'
 import type { WorkOrderStatus } from '@/types/database'
 import { LocalDateOnly } from '@/components/local-date'
 import { AdBanner } from '@/components/ad-banner'
+import { DashboardFilters } from '@/components/dashboard/DashboardFilters'
+import { FinanceSummary, type FinanceRow } from '@/components/dashboard/FinanceSummary'
+import { formatRangeLabel, isValidTimeZone, resolveRange, RANGE_LABELS } from '@/lib/dashboard-range'
 
-export default async function DashboardPage() {
+type SearchParams = Promise<{ sede?: string; rango?: string; desde?: string; hasta?: string }>
+
+export default async function DashboardPage({ searchParams }: { searchParams: SearchParams }) {
+  const sp = await searchParams
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth/login')
@@ -15,13 +21,29 @@ export default async function DashboardPage() {
   const adminClient = createAdminClient()
   const { data: myProfile } = await adminClient
     .from('user_profile')
-    .select('tenant_id, role')
+    .select('tenant_id, role, branch_id')
     .eq('id', user.id)
     .single()
   if (!myProfile?.tenant_id) redirect('/superadmin')
 
   const tenantId = myProfile.tenant_id
   const role     = myProfile.role ?? 'mechanic'
+
+  // ── Sedes y zona horaria del taller ─────────────────────────────────────
+  const [{ data: tenantRow }, { data: branchRows }] = await Promise.all([
+    adminClient.from('tenants').select('timezone').eq('id', tenantId).single(),
+    adminClient.from('branch').select('id, name, is_main').eq('tenant_id', tenantId).eq('is_active', true).is('deleted_at', null).order('is_main', { ascending: false }).order('name'),
+  ])
+  const branches = (branchRows ?? []) as { id: string; name: string }[]
+  const tz = isValidTimeZone(tenantRow?.timezone) ? tenantRow!.timezone as string : 'America/Bogota'
+  const isMultiBranch = branches.length > 1
+  const canPickBranch = ['owner', 'admin'].includes(role) || !myProfile.branch_id
+  const lockedBranchId = isMultiBranch && !canPickBranch && branches.some(b => b.id === myProfile.branch_id)
+    ? (myProfile.branch_id as string) : null
+  const requestedBranch = sp.sede && branches.some(b => b.id === sp.sede) ? sp.sede : null
+  const branchFilter: string | null = isMultiBranch ? (lockedBranchId ?? requestedBranch) : null
+  const branchName = (id: string | null) => branches.find(b => b.id === id)?.name ?? 'Sin sede'
+  const range = resolveRange(sp, tz)
 
   // ── Role flags ──────────────────────────────────────────────────────────
   const isManager      = ['owner', 'admin', 'shop_manager'].includes(role)
@@ -33,36 +55,55 @@ export default async function DashboardPage() {
   const showFinancial  = ['owner', 'admin'].includes(role)
 
   const now        = new Date()
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
   const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0)
   const todayEnd   = new Date(now); todayEnd.setHours(23, 59, 59, 999)
 
-  // ── Queries ──────────────────────────────────────────────────────────────
+  // ── Queries (filtradas por sede cuando aplica) ───────────────────────────
+  let otQuery = adminClient
+    .from('work_order')
+    .select('id, number, status, priority, created_at, estimated_delivery_at, customer:customer_id(first_name, last_name), vehicle:vehicle_id(plate, brand, model)')
+    .eq('tenant_id', tenantId)
+    .not('status', 'in', '("closed","cancelled","delivered_with_balance")')
+    .order('estimated_delivery_at', { ascending: true, nullsFirst: false })
+  if (branchFilter) otQuery = otQuery.eq('branch_id', branchFilter)
+
+  let partsQuery = adminClient
+    .from('ot_part_request')
+    .select(branchFilter ? 'id, work_order!inner(branch_id)' : 'id', { count: 'exact', head: true })
+    .eq('tenant_id', tenantId)
+    .eq('status', 'pending')
+  if (branchFilter) partsQuery = partsQuery.eq('work_order.branch_id', branchFilter)
+
+  let pendingInvQuery = adminClient
+    .from('invoice')
+    .select(branchFilter ? 'id, number, total, paid_amount, work_order!inner(branch_id)' : 'id, number, total, paid_amount', { count: 'exact' })
+    .eq('tenant_id', tenantId)
+    .in('status', ['issued', 'partially_paid'])
+    .order('created_at', { ascending: false })
+    .limit(5)
+  if (branchFilter) pendingInvQuery = pendingInvQuery.eq('work_order.branch_id', branchFilter)
+
   const [
     { data: rawOTs },
     { count: pendingPartsCount },
-    { data: revenueData },
-    { data: pendingInvoices },
+    { data: financeRows },
+    { data: pendingInvoices, count: pendingInvoiceCount },
     { data: myAssignments },
     { data: myAreaPhases },
   ] = await Promise.all([
-    adminClient
-      .from('work_order')
-      .select('id, number, status, priority, created_at, estimated_delivery_at, customer:customer_id(first_name, last_name), vehicle:vehicle_id(plate, brand, model)')
-      .eq('tenant_id', tenantId)
-      .not('status', 'in', '("closed","cancelled","delivered_with_balance")')
-      .order('estimated_delivery_at', { ascending: true, nullsFirst: false }),
-    adminClient
-      .from('ot_part_request')
-      .select('id', { count: 'exact', head: true })
-      .eq('tenant_id', tenantId)
-      .eq('status', 'pending'),
+    otQuery,
+    partsQuery,
     showFinancial
-      ? adminClient.from('invoice').select('total, paid_amount').eq('tenant_id', tenantId).gte('created_at', startOfMonth).eq('status', 'paid')
-      : Promise.resolve({ data: [] }),
+      ? adminClient.rpc('dashboard_finance_by_branch', {
+          p_tenant: tenantId,
+          p_from: range.from.toISOString(),
+          p_to: range.to.toISOString(),
+          p_branch: branchFilter,
+        })
+      : Promise.resolve({ data: [] as any[] }),
     showFinancial
-      ? adminClient.from('invoice').select('id, number, total, paid_amount').eq('tenant_id', tenantId).in('status', ['issued', 'partially_paid']).order('created_at', { ascending: false }).limit(5)
-      : Promise.resolve({ data: [] }),
+      ? pendingInvQuery
+      : Promise.resolve({ data: [] as any[], count: 0 }),
     // mechanic: sus asignaciones activas (tabla legacy)
     isMechanic
       ? adminClient.from('ot_assignment').select('work_order_id').eq('tenant_id', tenantId).eq('technician_id', user.id).neq('status', 'done').not('work_order_id', 'is', null)
@@ -108,8 +149,29 @@ export default async function DashboardPage() {
   const diagOTs      = ots.filter(o => ['in_diagnosis', 'received'].includes(o.status))
   const pendingOTs   = ots.filter(o => ['authorized', 'quotation_sent', 'awaiting_authorization'].includes(o.status))
 
-  const monthRev       = (revenueData ?? []).reduce((s: number, i: any) => s + (i.total ?? 0), 0)
-  const pendingBalance = (pendingInvoices ?? []).reduce((s: number, i: any) => s + ((i.total ?? 0) - (i.paid_amount ?? 0)), 0)
+  // ── Totales financieros (owner/admin) ────────────────────────────────────
+  const finance = ((financeRows ?? []) as any[]).map(r => ({
+    branchId:   (r.branch_id ?? null) as string | null,
+    collected:  Number(r.collected ?? 0),
+    invoiced:   Number(r.invoiced ?? 0),
+    receivable: Number(r.receivable ?? 0),
+  }))
+  const financeTotal = finance.reduce(
+    (t, r) => ({ collected: t.collected + r.collected, invoiced: t.invoiced + r.invoiced, receivable: t.receivable + r.receivable }),
+    { collected: 0, invoiced: 0, receivable: 0 },
+  )
+  const financeBreakdown: FinanceRow[] | null = isMultiBranch && !branchFilter
+    ? [
+        ...branches.map(b => {
+          const r = finance.find(f => f.branchId === b.id)
+          return { branchId: b.id, name: b.name, collected: r?.collected ?? 0, invoiced: r?.invoiced ?? 0, receivable: r?.receivable ?? 0 }
+        }),
+        ...finance.filter(f => f.branchId === null || !branches.some(b => b.id === f.branchId))
+          .map(f => ({ ...f, name: 'Sin sede' })),
+      ]
+    : null
+  const rangeLabel = `${RANGE_LABELS[range.key]} (${formatRangeLabel(range)})`
+  const scopeLabel = branchFilter ? branchName(branchFilter) : isMultiBranch ? 'Todas las sedes' : (branches[0]?.name ?? 'Taller')
 
   function daysOverdue(date: Date) {
     return Math.floor((todayStart.getTime() - date.getTime()) / 86400000)
@@ -195,6 +257,18 @@ export default async function DashboardPage() {
         )}
       </div>
 
+      {/* ── FILTROS (sede / rango) ── */}
+      <DashboardFilters
+        branches={branches}
+        selectedBranch={branchFilter}
+        canPickBranch={canPickBranch}
+        lockedBranchName={lockedBranchId ? branchName(lockedBranchId) : null}
+        showRange={showFinancial}
+        rangeKey={range.key}
+        fromDate={range.fromDate}
+        toDate={range.toDate}
+      />
+
       {/* ── ALERTAS ── */}
       {showAlerts && (
         <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 flex flex-wrap gap-4 items-center">
@@ -221,6 +295,17 @@ export default async function DashboardPage() {
             </span>
           )}
         </div>
+      )}
+
+      {/* ── RESUMEN FINANCIERO (owner/admin) ── */}
+      {showFinancial && (
+        <FinanceSummary
+          rangeLabel={rangeLabel}
+          scopeLabel={scopeLabel}
+          total={financeTotal}
+          pendingInvoiceCount={pendingInvoiceCount ?? 0}
+          breakdown={financeBreakdown}
+        />
       )}
 
       {/* ── BODEGA: vista enfocada en repuestos ── */}
@@ -527,21 +612,6 @@ export default async function DashboardPage() {
             </div>
           )}
 
-          {/* Financiero: solo owner/admin */}
-          {showFinancial && (
-            <>
-              <div className="bg-white border border-gray-200 rounded-xl p-4">
-                <p className="text-xs text-gray-400 uppercase tracking-wide">Ingresos mes</p>
-                <p className="text-xl font-bold text-gray-900 mt-1">${monthRev.toLocaleString('es-CO')}</p>
-                <p className="text-xs text-gray-400 mt-1">{(revenueData ?? []).length} pagadas</p>
-              </div>
-              <Link href="/billing" className="bg-white border border-gray-200 rounded-xl p-4 hover:border-gray-300 transition-colors">
-                <p className="text-xs text-gray-400 uppercase tracking-wide">Saldo pendiente</p>
-                <p className="text-xl font-bold text-amber-600 mt-1">${pendingBalance.toLocaleString('es-CO')}</p>
-                <p className="text-xs text-gray-400 mt-1">{(pendingInvoices ?? []).length} facturas</p>
-              </Link>
-            </>
-          )}
         </div>
 
         {/* Quick actions */}
