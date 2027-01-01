@@ -1,7 +1,9 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import Link from 'next/link'
 import { changeStatus } from '@/app/(dashboard)/work-orders/[id]/actions'
+import { startPhaseWorkSession } from '@/app/(dashboard)/taller/work-session-actions'
 import { STATUS_LABEL } from '@/lib/work-order-utils'
 import type { WorkOrderStatus } from '@/types/database'
 
@@ -58,13 +60,24 @@ const ACTION_LABEL: Partial<Record<WorkOrderStatus, string>> = {
   warranty:               'Abrir garantía',
 }
 
+export type DiagnosisStep =
+  | { kind: 'assign' }
+  | { kind: 'start'; phaseId: string }
+  | { kind: 'running' }
+  | { kind: 'quote'; href: string; hasQuotation: boolean }
+
+const PRIMARY_CLASS =
+  'w-full bg-slate-800 hover:bg-slate-700 active:bg-slate-900 text-white text-sm font-semibold py-2.5 px-4 rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2'
+
 interface Props {
   otId: string
   currentStatus: WorkOrderStatus
   transitions: WorkOrderStatus[]
+  diagnosisStep?: DiagnosisStep
 }
 
-export function StatusTransitionButtons({ otId, currentStatus, transitions }: Props) {
+export function StatusTransitionButtons({ otId, currentStatus, transitions, diagnosisStep }: Props) {
+  const [stepError, setStepError] = useState<string | null>(null)
   const [showBlocked, setShowBlocked] = useState(false)
   const [expanded, setExpanded] = useState<WorkOrderStatus | null>(null)
   const [isPending, startTransition] = useTransition()
@@ -76,9 +89,14 @@ export function StatusTransitionButtons({ otId, currentStatus, transitions }: Pr
 
   const cancelTransitions = transitions.filter(t => t === 'cancelled')
   const blockedTransitions = transitions.filter(t => BLOCKED_STATES.includes(t))
-  const forwardTransitions = transitions.filter(t => t !== 'cancelled' && !BLOCKED_STATES.includes(t))
+  const canSendQuote = diagnosisStep?.kind === 'quote' && diagnosisStep.hasQuotation
+  const forwardTransitions = transitions.filter(t =>
+    t !== 'cancelled' && !BLOCKED_STATES.includes(t) &&
+    !(diagnosisStep && (t === 'authorized' || (t === 'quotation_sent' && !canSendQuote))))
 
-  const primaryTransition = forwardTransitions.find(t => t === primaryTarget) ?? forwardTransitions[0] ?? null
+  const primaryTransition = diagnosisStep
+    ? null
+    : forwardTransitions.find(t => t === primaryTarget) ?? forwardTransitions[0] ?? null
   const secondaryForward = forwardTransitions.filter(t => t !== primaryTransition)
 
   const submit = (toStatus: WorkOrderStatus, reason = '') => {
@@ -144,6 +162,40 @@ export function StatusTransitionButtons({ otId, currentStatus, transitions }: Pr
         <div className="mb-4">
           <p className="text-sm font-semibold text-gray-800">{ctx.message}</p>
           <p className="text-xs text-gray-400 mt-0.5">{ctx.detail}</p>
+        </div>
+      )}
+
+      {diagnosisStep && (
+        <div className="mb-2">
+          {diagnosisStep.kind === 'assign' && (
+            <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg py-2.5 px-4 text-center">
+              Asigna un técnico de diagnóstico en la ruta por áreas
+            </p>
+          )}
+          {diagnosisStep.kind === 'start' && (
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => startTransition(async () => {
+                const result = await startPhaseWorkSession(diagnosisStep.phaseId)
+                setStepError(result?.error ? 'No se pudo iniciar el diagnóstico.' : null)
+              })}
+              className={PRIMARY_CLASS}
+            >
+              {isPending ? 'Procesando…' : '▶ Iniciar diagnóstico'}
+            </button>
+          )}
+          {diagnosisStep.kind === 'running' && (
+            <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg py-2.5 px-4 text-center">
+              Diagnóstico en curso. Al terminar, completa la fase Diagnóstico.
+            </p>
+          )}
+          {diagnosisStep.kind === 'quote' && (
+            <Link href={diagnosisStep.href} className={PRIMARY_CLASS}>
+              {diagnosisStep.hasQuotation ? 'Ver cotización →' : 'Crear cotización →'}
+            </Link>
+          )}
+          {stepError && <p className="mt-1 text-xs text-red-600">{stepError}</p>}
         </div>
       )}
 

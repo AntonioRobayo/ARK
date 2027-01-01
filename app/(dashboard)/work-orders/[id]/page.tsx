@@ -8,7 +8,7 @@ import {
 import type { WorkOrderStatus } from '@/types/database'
 import { LocalDate, LocalDateOnly } from '@/components/local-date'
 import { getTranslations } from 'next-intl/server'
-import { StatusTransitionButtons } from '@/components/work-orders/StatusTransitionButtons'
+import { StatusTransitionButtons, type DiagnosisStep } from '@/components/work-orders/StatusTransitionButtons'
 import { notifyReception } from './actions'
 import { OTGallery } from '@/components/work-orders/OTGallery'
 import { FindingsSection } from '@/components/work-orders/FindingsSection'
@@ -168,6 +168,18 @@ export default async function WorkOrderDetailPage({
   const draftOrSentQuotation = allQuotations.find(q => ['draft', 'sent'].includes(q.status)) ?? null
   const activeQuotation = mostRecentApproved ?? draftOrSentQuotation ?? allQuotations[0] ?? null
 
+  // While in diagnosis, the main button follows the real next step
+  const diagnosisPhase: any = (areaPhases ?? []).find(
+    (p: any) => p.area?.name?.toLowerCase().includes('diagno')
+  )
+  const diagnosisStep: DiagnosisStep | undefined =
+    ot.status !== 'in_diagnosis' || mostRecentApproved ? undefined
+    : diagnosisPhase?.status !== 'in_progress'
+      ? { kind: 'quote', href: `/work-orders/${id}/quotation`, hasQuotation: !!activeQuotation }
+    : !diagnosisPhase.assigned_to_id ? { kind: 'assign' }
+    : activeSessionByArea[diagnosisPhase.area_id] ? { kind: 'running' }
+    : { kind: 'start', phaseId: diagnosisPhase.id }
+
   const AUDIT_EVENT_LABEL: Record<string, string> = {
     'finding.added':                 'Hallazgo registrado',
     'finding.notified':              'Hallazgos notificados al cliente',
@@ -238,7 +250,7 @@ export default async function WorkOrderDetailPage({
       </div>
 
       {/* Acciones de estado — bloque contextual */}
-      <StatusTransitionButtons otId={ot.id} currentStatus={ot.status as WorkOrderStatus} transitions={transitions} />
+      <StatusTransitionButtons otId={ot.id} currentStatus={ot.status as WorkOrderStatus} transitions={transitions} diagnosisStep={diagnosisStep} />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         {/* Columna izquierda (2/3) */}
