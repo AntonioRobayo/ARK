@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { startRepairOnWork } from '@/lib/startRepairOnWork'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
@@ -116,6 +117,8 @@ export async function startPhaseWorkSession(phaseId: string) {
       },
     }),
   ])
+
+  await startRepairOnWork(adminClient, phase.work_order_id, phase.area_id, user.id)
 
   revalidatePath('/taller')
   revalidatePath(`/work-orders/${phase.work_order_id}`)

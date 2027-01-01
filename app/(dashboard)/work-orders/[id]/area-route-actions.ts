@@ -1,5 +1,6 @@
 'use server'
 
+import { startRepairOnWork } from '@/lib/startRepairOnWork'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
@@ -192,6 +193,11 @@ export async function updatePhaseStatus(formData: FormData) {
   }
 
   await Promise.all(ops.map(p => Promise.resolve(p)))
+
+  const startedAreaId = formData.get('area_id') as string
+  if (status === 'in_progress' && startedAreaId) {
+    await startRepairOnWork(admin, workOrderId, startedAreaId, user.id)
+  }
 
   // Al completar/omitir: cerrar sesión activa + marcar assignment como done + auto-avanzar
   if (status === 'completed' || status === 'skipped') {
