@@ -10,7 +10,6 @@ import { LocalDate, LocalDateOnly } from '@/components/local-date'
 import { getTranslations } from 'next-intl/server'
 import { StatusTransitionButtons } from '@/components/work-orders/StatusTransitionButtons'
 import { notifyReception } from './actions'
-import { TimeTracker } from '@/components/work-orders/TimeTracker'
 import { OTGallery } from '@/components/work-orders/OTGallery'
 import { FindingsSection } from '@/components/work-orders/FindingsSection'
 import { CustomerPartsSection } from '@/components/work-orders/CustomerPartsSection'
@@ -37,7 +36,6 @@ export default async function WorkOrderDetailPage({
     { data: statusLog },
     { data: quotations },
     { data: invoices },
-    { data: timeEntries },
     { data: driveAttachments },
     { data: findings },
     { data: auditLog },
@@ -76,11 +74,6 @@ export default async function WorkOrderDetailPage({
       .select('id, number, status, total, paid_amount')
       .eq('work_order_id', id)
       .order('created_at', { ascending: false }),
-    adminClient
-      .from('work_order_time_log')
-      .select('id, technician_id, started_at, ended_at, minutes, notes')
-      .eq('work_order_id', id)
-      .order('started_at', { ascending: false }),
     adminClient
       .from('work_order_drive_attachment')
       .select('id, section, drive_file_id, drive_thumb_url, original_name, mime_type, size_kb, created_at')
@@ -184,7 +177,6 @@ export default async function WorkOrderDetailPage({
     ...(statusLog ?? []).map((e: any) => ({ ...e, _type: 'status' as const })),
     ...(auditLog ?? []).map((e: any) => ({ ...e, _type: 'audit' as const })),
   ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-  const totalMinutes = (timeEntries ?? []).reduce((s, e) => s + (e.minutes ?? 0), 0)
   const items = activeQuotation?.quotation_item ?? []
   const totalServices = items.reduce((s: number, i: any) => s + (i.subtotal ?? 0), 0)
   const activeInvoice = (invoices ?? [])[0] ?? null
@@ -557,17 +549,6 @@ export default async function WorkOrderDetailPage({
               )}
             </div>
           )}
-
-          {/* Tiempo registrado */}
-          <div className="bg-white border border-gray-200 rounded-xl p-4">
-            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">{t('time.title')}</p>
-            <TimeTracker
-              otId={id}
-              currentUserId={user.id}
-              timeEntries={timeEntries ?? []}
-              totalMinutes={totalMinutes}
-            />
-          </div>
 
           {/* Fotos / Drive */}
           <div className="bg-white border border-gray-200 rounded-xl p-4">
