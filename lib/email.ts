@@ -270,6 +270,65 @@ export async function sendPortalOtpEmail({ to, code }: { to: string; code: strin
   await sendEmail({ to, subject: `${code} es tu código de verificación — ARK Workshop`, html })
 }
 
+export async function sendLicenseExpiryWarningEmail({
+  to,
+  workshopName,
+  planName,
+  daysLeft,
+  renewUrl,
+}: {
+  to: string
+  workshopName: string
+  planName: string
+  daysLeft: number
+  renewUrl: string
+}) {
+  const body = `
+    <p style="margin:0 0 18px;font-size:15px;color:#4B5563;line-height:1.7;">
+      Hola, te recordamos que la licencia <strong style="color:#1F2937;">${planName}</strong>
+      del taller <strong style="color:#1F2937;">${workshopName}</strong> vence en
+      <strong style="color:#1F2937;">${daysLeft} días</strong>.
+    </p>
+    ${alertBox(`⏰ Renueva antes del vencimiento para evitar interrupciones en tu operación.`)}
+    <p style="margin:0 0 28px;font-size:15px;color:#6B7280;line-height:1.65;">
+      Revisa tu plan actual y coordina la renovación con tiempo.
+    </p>
+    ${btnBlock('Ver mi plan →', renewUrl)}
+  `
+
+  const html = arkEmailLayout(`Tu licencia vence en ${daysLeft} días`, body, '📅')
+  await sendEmail({ to, subject: `⏰ Tu licencia ARK vence en ${daysLeft} días — ${workshopName}`, html })
+}
+
+export async function sendTrialExpiryWarningEmail({
+  to,
+  workshopName,
+  trialEndsAt,
+  upgradeUrl,
+}: {
+  to: string
+  workshopName: string
+  trialEndsAt: string
+  upgradeUrl: string
+}) {
+  const fmtDate = new Date(trialEndsAt).toLocaleDateString('es-CO', { weekday: 'long', day: '2-digit', month: 'long' })
+
+  const body = `
+    <p style="margin:0 0 18px;font-size:15px;color:#4B5563;line-height:1.7;">
+      Tu período de prueba gratuita en <strong style="color:#1F2937;">${workshopName}</strong>
+      termina el <strong style="color:#1F2937;">${fmtDate}</strong> — solo te quedan <strong style="color:#1F2937;">3 días</strong>.
+    </p>
+    ${alertBox(`🚀 Activa tu plan para seguir gestionando tu taller sin interrupciones. Todos tus datos se conservan.`)}
+    <p style="margin:0 0 28px;font-size:15px;color:#6B7280;line-height:1.65;">
+      Elige el plan que mejor se adapte a tu taller y actívalo hoy.
+    </p>
+    ${btnBlock('Activar mi plan →', upgradeUrl)}
+  `
+
+  const html = arkEmailLayout('Tu prueba termina en 3 días', body, '🚀')
+  await sendEmail({ to, subject: `Tu prueba gratuita termina en 3 días — ${workshopName}`, html })
+}
+
 export async function sendLicenseExpiryTodayEmail({
   to,
   workshopName,

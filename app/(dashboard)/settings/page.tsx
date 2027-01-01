@@ -21,6 +21,7 @@ export default async function SettingsPage() {
     { href: '/settings/logs',                      title: t('cards.logs'),           description: t('cards.logsDesc'),           icon: '📋' },
     { href: '/settings/branding',                  title: t('cards.branding'),       description: t('cards.brandingDesc'),       icon: '🎨' },
     { href: '/settings/areas',                     title: 'Áreas del Taller',        description: 'Configura las áreas o especialidades del taller.',  icon: '🏭' },
+    { href: '/settings/plan',                       title: 'Mi Licencia',             description: 'Plan activo, vencimiento, usuarios y costo mensual.', icon: '🪪' },
   ]
 
   return (
