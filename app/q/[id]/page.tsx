@@ -6,6 +6,8 @@ import type { QuotationStatus } from '@/types/database'
 interface QuotationItemRow {
   id: string
   description: string
+  brand: string | null
+  reference: string | null
   quantity: number
   unit_price: number
   subtotal: number
@@ -57,7 +59,7 @@ export default async function QuoteApprovalPage({
     .from('quotation')
     .select(`
       id, number, status, subtotal, tax_amount, discount_amount, total, notes,
-      quotation_item(id, description, quantity, unit_price, subtotal, item_type, discount_pct),
+      quotation_item(id, description, brand, reference, quantity, unit_price, subtotal, item_type, discount_pct),
       work_order:work_order_id(
         vehicle:vehicle_id(plate, brand, model),
         tenant:tenant_id(name)
@@ -114,6 +116,11 @@ export default async function QuoteApprovalPage({
               <div key={item.id} className="px-5 py-3 flex items-start justify-between gap-4">
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-gray-900 leading-snug">{item.description}</p>
+                  {(item.brand || item.reference) && (
+                    <p className="text-xs text-gray-500 mt-0.5 break-words">
+                      {[item.brand, item.reference && `Ref. ${item.reference}`].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
                   <p className="text-xs text-gray-400 mt-0.5">
                     {ITEM_TYPE_LABEL[item.item_type] ?? item.item_type}
                     {' · '}

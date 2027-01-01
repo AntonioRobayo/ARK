@@ -41,6 +41,7 @@ export async function updateItem(formData: FormData) {
   const itemId      = formData.get('item_id') as string
   const name        = (formData.get('name') as string).trim().toUpperCase()
   const sku         = (formData.get('sku') as string)?.trim() || null
+  const brand       = (formData.get('brand') as string)?.trim() || null
   const internalCode = (formData.get('internal_code') as string)?.trim() || null
   const barcode     = (formData.get('barcode') as string)?.trim() || null
   const salePrice   = formData.get('sale_price') ? Number(formData.get('sale_price')) : null
@@ -49,7 +50,7 @@ export async function updateItem(formData: FormData) {
   const description = (formData.get('description') as string)?.trim() || null
 
   await admin.from('inventory_item').update({
-    name, sku, internal_code: internalCode, barcode, sale_price: salePrice,
+    name, sku, brand, internal_code: internalCode, barcode, sale_price: salePrice,
     cost_price: costPrice, min_stock: minStock, description,
   }).eq('id', itemId)
 

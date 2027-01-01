@@ -77,6 +77,7 @@ export async function createItem(formData: FormData) {
   const internalCode = (formData.get('internal_code') as string) || null
   const barcode = (formData.get('barcode') as string) || null
   const sku = (formData.get('sku') as string)?.trim() || null
+  const brand = (formData.get('brand') as string)?.trim() || null
   const salePrice = formData.get('sale_price') ? Number(formData.get('sale_price')) : null
   const costPrice = formData.get('cost_price') ? Number(formData.get('cost_price')) : null
   const minStock = formData.get('min_stock') ? Number(formData.get('min_stock')) : 0
@@ -99,6 +100,7 @@ export async function createItem(formData: FormData) {
         name,
         type,
         sku: sku || null,
+        brand,
         unit_of_measure: unitOfMeasure,
         unit_id: unitId || null,
         internal_code: internalCode || null,

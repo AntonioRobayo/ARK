@@ -22,6 +22,8 @@ export async function requestPart(formData: FormData) {
   const workOrderId  = formData.get('work_order_id') as string
   const itemId       = (formData.get('item_id') as string) || null
   const itemNameFree = (formData.get('item_name_free') as string)?.trim() || null
+  const brand        = (formData.get('brand') as string)?.trim() || null
+  const reference    = (formData.get('reference') as string)?.trim() || null
   const quantity     = Number(formData.get('quantity') || 1)
   const assignmentId = (formData.get('ot_assignment_id') as string) || null
   const notes        = (formData.get('notes') as string)?.trim() || null
@@ -45,6 +47,8 @@ export async function requestPart(formData: FormData) {
       work_order_id:    workOrderId,
       item_id:          itemId,
       item_name_free:   itemNameFree,
+      brand,
+      reference,
       quantity,
       status:           'pending',
       requested_by:     user.id,

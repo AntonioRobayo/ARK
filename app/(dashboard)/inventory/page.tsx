@@ -34,7 +34,7 @@ export default async function InventoryPage({
   // inventory_stock embedded via PostgREST join — avoids full-table stock scan
   let itemsQuery = admin
     .from('inventory_item')
-    .select('id, name, type, internal_code, sale_price, cost_price, min_stock, is_active, unit_of_measure, inventory_stock(quantity_on_hand,quantity_reserved)')
+    .select('id, name, type, brand, internal_code, sale_price, cost_price, min_stock, is_active, unit_of_measure, inventory_stock(quantity_on_hand,quantity_reserved)')
     .eq('tenant_id', tenantId)
     .is('deleted_at', null)
     .order('name', { ascending: true })
@@ -153,6 +153,7 @@ export default async function InventoryPage({
                       <Link href={`/inventory/${item.id}`} className="font-medium text-gray-900 hover:text-slate-700">
                         {item.name}
                       </Link>
+                      {item.brand && <p className="text-xs text-gray-500">{item.brand}</p>}
                       <p className="text-xs text-gray-400 md:hidden">{item.internal_code ?? '—'}</p>
                     </td>
                     <td className="px-4 py-3 text-gray-400 hidden md:table-cell font-mono text-xs">

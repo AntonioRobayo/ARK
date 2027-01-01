@@ -26,7 +26,7 @@ export default async function InventoryItemPage({ params }: { params: Promise<{ 
     { data: compatibility },
   ] = await Promise.all([
     admin.from('inventory_item')
-      .select('id, name, sku, internal_code, barcode, type, unit_of_measure, sale_price, cost_price, min_stock, description, is_active, created_at')
+      .select('id, name, sku, brand, internal_code, barcode, type, unit_of_measure, sale_price, cost_price, min_stock, description, is_active, created_at')
       .eq('id', id)
       .eq('tenant_id', tenantId)
       .is('deleted_at', null)

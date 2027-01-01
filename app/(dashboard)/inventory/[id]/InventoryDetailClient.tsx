@@ -30,6 +30,7 @@ type Props = {
     id: string
     name: string
     sku: string | null
+    brand: string | null
     internal_code: string | null
     barcode: string | null
     type: string | null
@@ -60,7 +61,11 @@ export default function InventoryDetailClient({ item, stock, movements, compatib
         <Link href="/inventory" className="text-gray-400 hover:text-gray-600 text-sm">← Inventario</Link>
         <div className="flex-1">
           <h1 className="text-2xl font-bold text-gray-900">{item.name}</h1>
-          {item.sku && <p className="text-sm text-gray-400 mt-0.5">SKU: {item.sku}</p>}
+          {(item.brand || item.sku) && (
+            <p className="text-sm text-gray-400 mt-0.5">
+              {[item.brand, item.sku && `SKU: ${item.sku}`].filter(Boolean).join(' · ')}
+            </p>
+          )}
         </div>
         <span className={`text-xs font-medium px-2 py-1 rounded-full ${item.is_active ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
           {item.is_active ? 'Activo' : 'Inactivo'}
@@ -107,6 +112,16 @@ export default function InventoryDetailClient({ item, stock, movements, compatib
               name="name"
               required
               defaultValue={item.name}
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Marca</label>
+            <input
+              name="brand"
+              defaultValue={item.brand ?? ''}
+              maxLength={80}
               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
             />
           </div>

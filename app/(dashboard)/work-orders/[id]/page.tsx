@@ -64,7 +64,7 @@ export default async function WorkOrderDetailPage({
       .from('quotation')
       .select(`
         id, number, status, total, subtotal, tax_amount, discount_amount,
-        quotation_item(id, description, quantity, unit_price, subtotal, item_type, tax_rate_snapshot, discount_pct)
+        quotation_item(id, description, brand, reference, quantity, unit_price, subtotal, item_type, tax_rate_snapshot, discount_pct)
       `)
       .eq('work_order_id', id)
       .neq('status', 'cancelled')
@@ -400,7 +400,14 @@ export default async function WorkOrderDetailPage({
                   <tbody>
                     {items.map((item: any) => (
                       <tr key={item.id} className="border-b border-gray-50">
-                        <td className="py-2 text-gray-700">{item.description}</td>
+                        <td className="py-2 text-gray-700">
+                          {item.description}
+                          {(item.brand || item.reference) && (
+                            <span className="block text-xs text-gray-400 break-words">
+                              {[item.brand, item.reference && `Ref. ${item.reference}`].filter(Boolean).join(' · ')}
+                            </span>
+                          )}
+                        </td>
                         <td className="py-2">
                           <span className={`text-xs px-1.5 py-0.5 rounded font-medium ${
                             item.item_type === 'service' ? 'bg-blue-50 text-blue-600' : 'bg-orange-50 text-orange-600'

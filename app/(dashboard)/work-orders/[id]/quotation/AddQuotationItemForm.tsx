@@ -11,6 +11,8 @@ type InventoryItem = {
   unit_of_measure: string | null
   available: number
   compatible: boolean | null // null = sin datos de compatibilidad registrados
+  brand: string | null
+  sku: string | null
 }
 
 type Props = {
@@ -33,6 +35,8 @@ export default function AddQuotationItemForm({ quotationId, workOrderId, current
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null)
   const [showDropdown, setShowDropdown] = useState(false)
   const [description, setDescription] = useState('')
+  const [brand, setBrand] = useState('')
+  const [reference, setReference] = useState('')
   const [itemType, setItemType] = useState('service')
   const [unitPrice, setUnitPrice] = useState(0)
   const [quantity, setQuantity] = useState(1)
@@ -56,6 +60,8 @@ export default function AddQuotationItemForm({ quotationId, workOrderId, current
     setSelectedItem(item)
     setInventoryItemId(item.id)
     setDescription(item.name)
+    setBrand(item.brand ?? '')
+    setReference(item.sku ?? '')
     setUnitPrice(item.sale_price ?? 0)
     setItemType(ITEM_TYPE_MAP[item.type ?? ''] ?? 'part')
     setQuery(item.name)
@@ -67,6 +73,8 @@ export default function AddQuotationItemForm({ quotationId, workOrderId, current
     setInventoryItemId(null)
     setQuery('')
     setDescription('')
+    setBrand('')
+    setReference('')
     setUnitPrice(0)
     setItemType('service')
   }
@@ -79,6 +87,8 @@ export default function AddQuotationItemForm({ quotationId, workOrderId, current
       setInventoryItemId(null)
       setQuery('')
       setDescription('')
+      setBrand('')
+      setReference('')
       setUnitPrice(0)
       setItemType('service')
       setQuantity(1)
@@ -177,6 +187,28 @@ export default function AddQuotationItemForm({ quotationId, workOrderId, current
               value={description}
               onChange={e => setDescription(e.target.value)}
               placeholder="Descripción del servicio o repuesto"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-gray-500 mb-1">Marca (opcional)</label>
+            <input
+              name="brand"
+              type="text"
+              value={brand}
+              onChange={e => setBrand(e.target.value)}
+              maxLength={80}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-gray-500 mb-1">Referencia (opcional)</label>
+            <input
+              name="reference"
+              type="text"
+              value={reference}
+              onChange={e => setReference(e.target.value)}
+              maxLength={80}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
             />
           </div>

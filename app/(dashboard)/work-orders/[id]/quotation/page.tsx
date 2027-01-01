@@ -63,12 +63,12 @@ export default async function QuotationPage({
   const [{ data: quotations }, { data: inventoryItemsRaw }] = await Promise.all([
     admin
       .from('quotation')
-      .select('id, number, status, subtotal, tax_amount, discount_amount, total, notes, created_at, quotation_item(id, description, quantity, unit_price, item_type, tax_rate_snapshot, discount_pct, subtotal)')
+      .select('id, number, status, subtotal, tax_amount, discount_amount, total, notes, created_at, quotation_item(id, description, brand, reference, quantity, unit_price, item_type, tax_rate_snapshot, discount_pct, subtotal)')
       .eq('work_order_id', id)
       .order('created_at', { ascending: false }),
     admin
       .from('inventory_item')
-      .select('id, name, type, sale_price, unit_of_measure, inventory_stock(quantity_on_hand, quantity_reserved), inventory_item_compatibility(brand, model, year_from, year_to)')
+      .select('id, name, type, brand, sku, sale_price, unit_of_measure, inventory_stock(quantity_on_hand, quantity_reserved), inventory_item_compatibility(brand, model, year_from, year_to)')
       .eq('tenant_id', ot.tenant_id)
       .eq('is_active', true)
       .is('deleted_at', null)
@@ -92,6 +92,8 @@ export default async function QuotationPage({
       id: item.id,
       name: item.name,
       type: item.type,
+      brand: item.brand,
+      sku: item.sku,
       sale_price: item.sale_price,
       unit_of_measure: item.unit_of_measure,
       available: onHand - reserved,
@@ -222,6 +224,11 @@ export default async function QuotationPage({
                 <div key={item.id} className="grid grid-cols-[2fr_1fr_1fr_1fr_auto] gap-2 items-center text-sm py-1 border-b border-gray-50">
                   <div>
                     <p className="text-gray-900">{item.description}</p>
+                    {(item.brand || item.reference) && (
+                      <p className="text-xs text-gray-500 break-words">
+                        {[item.brand, item.reference && `Ref. ${item.reference}`].filter(Boolean).join(' · ')}
+                      </p>
+                    )}
                     <span className="text-xs text-gray-400">{ITEM_TYPE_LABEL[item.item_type] ?? item.item_type}</span>
                   </div>
                   <span className="text-right text-gray-700">{item.quantity}</span>

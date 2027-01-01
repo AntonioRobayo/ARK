@@ -60,6 +60,8 @@ export async function addQuotationItem(formData: FormData) {
   const quotationId   = formData.get('quotation_id') as string
   const workOrderId   = formData.get('work_order_id') as string
   const description   = (formData.get('description') as string).trim()
+  const brand         = (formData.get('brand') as string)?.trim() || null
+  const reference     = (formData.get('reference') as string)?.trim() || null
   const quantity      = Number(formData.get('quantity') ?? 1)
   const unitPrice     = Number(formData.get('unit_price') ?? 0)
   const itemType      = (formData.get('item_type') as string) || 'service'
@@ -82,6 +84,8 @@ export async function addQuotationItem(formData: FormData) {
     adminClient.from('quotation_item').insert({
       quotation_id: quotationId,
       description,
+      brand,
+      reference,
       quantity,
       unit_price: unitPrice,
       item_type: itemType,

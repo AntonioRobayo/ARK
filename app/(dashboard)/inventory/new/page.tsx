@@ -38,6 +38,16 @@ export default async function NewInventoryItemPage() {
             />
           </div>
 
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Marca <span className="text-gray-400 font-normal">(opcional)</span></label>
+            <input
+              name="brand"
+              placeholder="ej. Motul"
+              maxLength={80}
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300"
+            />
+          </div>
+
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">SKU <span className="text-gray-400 font-normal">(opcional)</span></label>

@@ -5,6 +5,10 @@ import { LocalDate } from '@/components/local-date'
 import Link from 'next/link'
 import { dispatchReservation, dispatchPartRequest, rejectPartRequest } from './actions'
 
+function formatBrandRef(brand?: string | null, reference?: string | null) {
+  return [brand, reference && `Ref. ${reference}`].filter(Boolean).join(' · ')
+}
+
 export default async function BodegaPage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -32,8 +36,8 @@ export default async function BodegaPage() {
           vehicle:vehicle_id(plate, brand, model),
           customer:customer_id(first_name, last_name)
         ),
-        inventory_item:item_id(id, name, internal_code, unit_of_measure),
-        quotation_item:quotation_item_id(description)
+        inventory_item:item_id(id, name, brand, sku, internal_code, unit_of_measure),
+        quotation_item:quotation_item_id(description, brand, reference)
       `)
       .eq('tenant_id', tenantId)
       .eq('status', 'active')
@@ -43,12 +47,12 @@ export default async function BodegaPage() {
     adminClient
       .from('ot_part_request')
       .select(`
-        id, quantity, item_name_free, notes, created_at,
+        id, quantity, item_name_free, brand, reference, notes, created_at,
         work_order:work_order_id(id, number, status,
           vehicle:vehicle_id(plate, brand, model),
           customer:customer_id(first_name, last_name)
         ),
-        inventory_item:item_id(id, name, internal_code, unit_of_measure),
+        inventory_item:item_id(id, name, brand, sku, internal_code, unit_of_measure),
         requester:requested_by(first_name, last_name)
       `)
       .eq('tenant_id', tenantId)
@@ -137,6 +141,8 @@ export default async function BodegaPage() {
                   {/* Reservations from quotation */}
                   {resv.map(r => {
                     const item = Array.isArray(r.inventory_item) ? r.inventory_item[0] : r.inventory_item as any
+                    const quoted = Array.isArray(r.quotation_item) ? r.quotation_item[0] : r.quotation_item as any
+                    const brandRef = formatBrandRef(quoted?.brand || item?.brand, quoted?.reference || item?.sku)
                     return (
                       <div key={r.id} className="px-5 py-3 flex items-center gap-4">
                         <div className="flex-1 min-w-0">
@@ -156,6 +162,7 @@ export default async function BodegaPage() {
                               </span>
                             )}
                           </div>
+                          {brandRef && <p className="text-xs text-gray-600 mt-0.5 break-words">{brandRef}</p>}
                           <p className="text-xs text-gray-400 mt-0.5">
                             Cant: <span className="font-medium text-gray-700">{Number(r.quantity_reserved)} {item?.unit_of_measure ?? 'und'}</span>
                           </p>
@@ -182,6 +189,7 @@ export default async function BodegaPage() {
                     const requester = Array.isArray(pr.requester) ? pr.requester[0] : pr.requester as any
                     const displayName = item?.name ?? pr.item_name_free ?? 'Repuesto no catalogado'
                     const requesterName = requester ? [requester.first_name, requester.last_name].filter(Boolean).join(' ') : null
+                    const brandRef = formatBrandRef(pr.brand || item?.brand, pr.reference || item?.sku)
                     return (
                       <div key={pr.id} className="px-5 py-3 flex items-center gap-4 bg-orange-50/40">
                         <div className="flex-1 min-w-0">
@@ -201,6 +209,7 @@ export default async function BodegaPage() {
                               </span>
                             )}
                           </div>
+                          {brandRef && <p className="text-xs text-gray-600 mt-0.5 break-words">{brandRef}</p>}
                           <p className="text-xs text-gray-400 mt-0.5">
                             Cant: <span className="font-medium text-gray-700">{Number(pr.quantity)} {item?.unit_of_measure ?? 'und'}</span>
                             {requesterName && <span className="ml-2">· Por: {requesterName}</span>}
