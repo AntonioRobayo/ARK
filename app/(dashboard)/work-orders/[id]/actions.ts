@@ -167,13 +167,13 @@ export async function changeStatus(formData: FormData) {
         const vehicle  = Array.isArray(fullOt.vehicle)  ? fullOt.vehicle[0]  : fullOt.vehicle
         if (!customer?.email) return
 
-        const [{ data: tenant }, { data: quotation }, { data: customerParts }, { data: photos }, { data: invoice }] =
+        const [{ data: tenant }, { data: quotation }, { data: customerParts }, { data: photos }, { data: invoices }] =
           await Promise.all([
             adminClient.from('tenants').select('name, settings').eq('id', fullOt.tenant_id).single(),
             adminClient.from('quotation').select('quotation_item(description, quantity, unit_price, subtotal)').eq('work_order_id', otId).eq('status', 'approved').order('created_at', { ascending: false }).limit(1).maybeSingle(),
             adminClient.from('work_order_customer_part').select('description, quantity, condition, notes').eq('work_order_id', otId),
             adminClient.from('work_order_drive_attachment').select('drive_thumb_url, original_name').eq('work_order_id', otId).in('section', ['trabajo', 'entrega']).limit(6),
-            adminClient.from('invoice').select('total, paid_amount').eq('work_order_id', otId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+            adminClient.from('invoice').select('total, paid_amount').eq('work_order_id', otId).not('status', 'in', '(void,cancelled)'),
           ])
 
         const tenantSettings = (tenant?.settings ?? {}) as Record<string, string>
@@ -195,8 +195,10 @@ export async function changeStatus(formData: FormData) {
             condition: p.condition, notes: p.notes,
           })),
           photos: (photos ?? []).map(p => ({ thumbUrl: p.drive_thumb_url, name: p.original_name })),
-          totalAmount: invoice?.total ?? (quotation?.quotation_item ?? []).reduce((s: number, i: any) => s + (i.subtotal ?? 0), 0),
-          paidAmount:  invoice?.paid_amount ?? 0,
+          totalAmount: invoices?.length
+            ? invoices.reduce((s, i) => s + Number(i.total ?? 0), 0)
+            : (quotation?.quotation_item ?? []).reduce((s: number, i: any) => s + (i.subtotal ?? 0), 0),
+          paidAmount:  (invoices ?? []).reduce((s, i) => s + Number(i.paid_amount ?? 0), 0),
         })
       } catch { /* email failure should not block status change */ }
     })()

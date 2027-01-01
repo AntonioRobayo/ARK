@@ -3,45 +3,15 @@
 import { useState, useTransition } from 'react'
 import { emitToDafact } from './actions'
 
-interface Line {
-  id: string
-  description: string
-  quantity: number
-  unit_price: number
-  subtotal: number
-}
-
-interface Props {
-  invoiceId: string
-  lines: Line[]
-}
-
-export function DafactEmitPanel({ invoiceId, lines }: Props) {
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(
-    () => new Set(lines.map(l => l.id))
-  )
+export function DafactEmitPanel({ invoiceId }: { invoiceId: string }) {
   const [error, setError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
 
-  const toggle = (id: string) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (selectedIds.size === 0) {
-      setError('Selecciona al menos un ítem')
-      return
-    }
     setError(null)
     const formData = new FormData()
     formData.set('invoice_id', invoiceId)
-    selectedIds.forEach(id => formData.append('line_ids', id))
 
     startTransition(async () => {
       const result = await emitToDafact(formData)
@@ -60,19 +30,7 @@ export function DafactEmitPanel({ invoiceId, lines }: Props) {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-2">
-        <p className="text-xs text-gray-500 mb-2">Selecciona los ítems a facturar:</p>
-        {lines.map(l => (
-          <label key={l.id} className="flex items-start gap-2 text-xs cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={selectedIds.has(l.id)}
-              onChange={() => toggle(l.id)}
-              className="mt-0.5 shrink-0"
-            />
-            <span className="text-gray-700 flex-1">{l.description}</span>
-            <span className="text-gray-500 shrink-0">${(l.subtotal ?? 0).toLocaleString('es-CO')}</span>
-          </label>
-        ))}
+        <p className="text-xs text-gray-500 mb-2">Se emite la factura completa.</p>
 
         {error && (
           <p className="text-xs text-red-600 bg-red-50 border border-red-100 rounded px-2 py-1.5">{error}</p>
@@ -80,7 +38,7 @@ export function DafactEmitPanel({ invoiceId, lines }: Props) {
 
         <button
           type="submit"
-          disabled={isPending || selectedIds.size === 0}
+          disabled={isPending}
           className="w-full mt-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium py-2 rounded-lg text-sm transition-colors"
         >
           {isPending ? 'Emitiendo...' : 'Emitir factura electrónica'}

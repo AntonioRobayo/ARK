@@ -5,7 +5,14 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 
-export async function recordPayment(formData: FormData) {
+export type PaymentState = { error?: string; warning?: string }
+
+const PAYMENT_ERRORS = [
+  'invoice_not_found', 'invoice_not_payable', 'invalid_amount',
+  'amount_over_balance', 'method_required', 'register_not_found',
+]
+
+export async function recordPayment(_prev: PaymentState, formData: FormData): Promise<PaymentState> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth/login')
@@ -13,50 +20,28 @@ export async function recordPayment(formData: FormData) {
   const adminClient = createAdminClient()
   const { data: profile } = await adminClient
     .from('user_profile').select('tenant_id').eq('id', user.id).single()
-  if (!profile?.tenant_id) return
+  if (!profile?.tenant_id) return { error: 'failed' }
 
   const invoiceId = formData.get('invoice_id') as string
-  const workOrderId = formData.get('work_order_id') as string
-  const amount = Number(formData.get('amount') ?? 0)
   const paymentMethodId = (formData.get('payment_method_id') as string) || null
-  const cashRegisterId = (formData.get('cash_register_id') as string) || null
-  const reference = (formData.get('reference') as string)?.trim() || null
-  const notes = (formData.get('notes') as string)?.trim() || null
+  if (!paymentMethodId) return { error: 'method_required' }
 
-  if (amount <= 0) {
-    revalidatePath(`/billing/${invoiceId}`)
-    return
-  }
-
-  await adminClient.from('payment').insert({
-    tenant_id: profile.tenant_id,
-    invoice_id: invoiceId,
-    work_order_id: workOrderId,
-    payment_method_id: paymentMethodId || null,
-    cash_register_id: cashRegisterId || null,
-    amount,
-    reference,
-    notes,
-    received_by: user.id,
-    payment_date: new Date().toISOString(),
-    is_advance: false,
+  const { data, error } = await adminClient.rpc('register_invoice_payment', {
+    p_tenant_id: profile.tenant_id,
+    p_user_id: user.id,
+    p_invoice_id: invoiceId,
+    p_amount: Number(formData.get('amount') ?? 0),
+    p_payment_method_id: paymentMethodId,
+    p_cash_register_id: (formData.get('cash_register_id') as string) || null,
+    p_reference: (formData.get('reference') as string)?.trim() || null,
+    p_notes: (formData.get('notes') as string)?.trim() || null,
   })
 
-  // Update invoice paid_amount and status
-  const { data: invoice } = await adminClient
-    .from('invoice').select('total, paid_amount').eq('id', invoiceId).single()
-
-  if (invoice) {
-    const newPaid = (invoice.paid_amount ?? 0) + amount
-    const newStatus = newPaid >= invoice.total ? 'paid' : 'partially_paid'
-    await adminClient.from('invoice').update({
-      paid_amount: newPaid,
-      status: newStatus,
-      ...(newStatus === 'paid' ? { closed_at: new Date().toISOString() } : {}),
-    }).eq('id', invoiceId)
-  }
+  if (error) return { error: PAYMENT_ERRORS.find(c => error.message.includes(c)) ?? 'failed' }
 
   revalidatePath(`/billing/${invoiceId}`)
+  revalidatePath('/caja')
+  return (data as { in_cash: boolean }).in_cash ? {} : { warning: 'notInCash' }
 }
 
 export async function emitToDafact(formData: FormData): Promise<{ error?: string }> {
@@ -70,8 +55,6 @@ export async function emitToDafact(formData: FormData): Promise<{ error?: string
   if (!profile?.tenant_id) return { error: 'Sin taller configurado' }
 
   const invoiceId = formData.get('invoice_id') as string
-  const selectedIds = formData.getAll('line_ids') as string[]
-  if (!selectedIds.length) return { error: 'Selecciona al menos un ítem' }
 
   // Get API key
   const { data: tenant } = await adminClient
@@ -80,29 +63,30 @@ export async function emitToDafact(formData: FormData): Promise<{ error?: string
   const dafactApiKey = tenantSettings.dafact_api_key
   if (!dafactApiKey) return { error: 'DAFact no está configurado para este taller' }
 
-  // Get invoice + selected lines + customer
+  // Get invoice + lines + customer
   const { data: invoice } = await adminClient
     .from('invoice')
     .select(`
-      id, number, due_at, notes,
+      id, number, status, due_at, notes, dafact_cufe,
       work_order:work_order_id(
         customer:customer_id(first_name, last_name, id_type, id_number, email)
       ),
-      invoice_line(id, description, quantity, unit_price, tax_rate_snapshot)
+      invoice_line(description, quantity, unit_price, tax_rate_snapshot, discount_pct)
     `)
     .eq('id', invoiceId)
     .eq('tenant_id', profile.tenant_id)
     .single()
 
   if (!invoice) return { error: 'Factura no encontrada' }
+  if (invoice.status === 'void') return { error: 'La factura está anulada' }
+  if (invoice.dafact_cufe) return { error: 'La factura ya fue emitida' }
 
   const wo = Array.isArray(invoice.work_order) ? invoice.work_order[0] : invoice.work_order as any
   const customer = Array.isArray(wo?.customer) ? wo.customer[0] : wo?.customer as any
   if (!customer?.email || !customer?.id_number) return { error: 'El cliente no tiene email o número de documento' }
 
-  const allLines = (invoice.invoice_line ?? []) as any[]
-  const selectedLines = allLines.filter(l => selectedIds.includes(l.id))
-  if (!selectedLines.length) return { error: 'No se encontraron los ítems seleccionados' }
+  const lines = (invoice.invoice_line ?? []) as any[]
+  if (!lines.length) return { error: 'La factura no tiene ítems' }
 
   try {
     const { emitDafactInvoice, mapDocumentType } = await import('@/lib/dafact')
@@ -117,10 +101,11 @@ export async function emitToDafact(formData: FormData): Promise<{ error?: string
         documentNumber: String(customer.id_number),
         email: customer.email,
       },
-      items: selectedLines.map(l => ({
+      items: lines.map(l => ({
         name: String(l.description),
         quantity: Number(l.quantity),
-        unitPrice: Number(l.unit_price),
+        // DAFact has no discount field: send the price already discounted
+        unitPrice: Math.round(Number(l.unit_price) * (100 - Number(l.discount_pct ?? 0))) / 100,
         taxRate: Number(l.tax_rate_snapshot ?? 0),
       })),
       ...(invoice.notes ? { notes: String(invoice.notes) } : {}),
@@ -150,7 +135,16 @@ export async function voidInvoice(formData: FormData) {
   if (!user) redirect('/auth/login')
 
   const adminClient = createAdminClient()
+  const { data: profile } = await adminClient
+    .from('user_profile').select('tenant_id').eq('id', user.id).single()
+  if (!profile?.tenant_id) return
+
+  // An invoice already sent to DIAN needs a credit note: voiding it here would let its items be billed twice
   const invoiceId = formData.get('invoice_id') as string
-  await adminClient.from('invoice').update({ status: 'void' }).eq('id', invoiceId)
+  await adminClient.from('invoice').update({ status: 'void' })
+    .eq('id', invoiceId)
+    .eq('tenant_id', profile.tenant_id)
+    .in('status', ['draft', 'issued', 'partially_paid'])
+    .is('dafact_cufe', null)
   revalidatePath(`/billing/${invoiceId}`)
 }

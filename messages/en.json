@@ -166,7 +166,12 @@
       "registerPayment": "Register payment",
       "scheduleAppointment": "Schedule next appointment",
       "statusHistory": "Status history",
-      "noHistory": "No history"
+      "noHistory": "No history",
+      "billing": "Billing",
+      "approvedAmount": "Approved",
+      "invoicedAmount": "Invoiced",
+      "pendingAmount": "To invoice",
+      "balanceAmount": "Balance due"
     }
   },
   "quotation": {
@@ -490,7 +495,7 @@
       "noQuotation": "No approved quote",
       "noQuotationHint": "Approve the WO quote first",
       "goToQuotation": "Go to quote",
-      "itemsTitle": "Items from quote COT-{n}",
+      "itemsTitle": "Approved items to invoice",
       "table": {
         "description": "Description",
         "qty": "Qty.",
@@ -503,7 +508,16 @@
       "dueDate": "Due date (optional)",
       "notes": "Notes",
       "notesPlaceholder": "Terms, conditions...",
-      "submit": "Issue invoice for ${amount}"
+      "submit": "Issue invoice for ${amount}",
+      "itemsHint": "Uncheck what you will invoice later.",
+      "submitting": "Issuing...",
+      "allInvoiced": "Everything approved is already invoiced",
+      "allInvoicedHint": "Additional work will show here once its quotation is approved",
+      "errors": {
+        "no_items": "Select at least one item.",
+        "items_not_billable": "Some items were already invoiced or are no longer approved. Check the list.",
+        "failed": "The invoice could not be created. Try again."
+      }
     },
     "detail": {
       "back": "← Billing",
@@ -537,7 +551,21 @@
       "submitPayment": "Register payment",
       "voidInvoice": "Void invoice",
       "voidConfirm": "Void this invoice?",
-      "notes": "Notes"
+      "notes": "Notes",
+      "mySession": "My open register",
+      "noOpenSession": "No register is open: the payment will not be recorded in cash.",
+      "notInCash": "Payment saved, but not recorded in cash because no session is open.",
+      "configureMethods": "Set up a payment method.",
+      "saving": "Saving...",
+      "errors": {
+        "invoice_not_found": "Invoice not found.",
+        "invoice_not_payable": "This invoice no longer accepts payments.",
+        "invalid_amount": "Enter an amount greater than zero.",
+        "amount_over_balance": "The amount is greater than the balance.",
+        "method_required": "Choose a payment method.",
+        "register_not_found": "Cash register not found.",
+        "failed": "The payment could not be recorded. Try again."
+      }
     }
   },
   "reports": {

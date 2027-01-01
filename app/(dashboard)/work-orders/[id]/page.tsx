@@ -9,6 +9,7 @@ import {
 import type { WorkOrderStatus } from '@/types/database'
 import { LocalDate, LocalDateOnly } from '@/components/local-date'
 import { getTranslations } from 'next-intl/server'
+import { getOrderBilling } from '@/lib/billable'
 import { StatusTransitionButtons, type DiagnosisStep } from '@/components/work-orders/StatusTransitionButtons'
 import { notifyReception } from './actions'
 import { OTGallery } from '@/components/work-orders/OTGallery'
@@ -39,7 +40,6 @@ export default async function WorkOrderDetailPage({
     { data: ot },
     { data: statusLog },
     { data: quotations },
-    { data: invoices },
     { data: driveAttachments },
     { data: findings },
     { data: auditLog },
@@ -72,11 +72,6 @@ export default async function WorkOrderDetailPage({
       `)
       .eq('work_order_id', id)
       .neq('status', 'cancelled')
-      .order('created_at', { ascending: false }),
-    adminClient
-      .from('invoice')
-      .select('id, number, status, total, paid_amount')
-      .eq('work_order_id', id)
       .order('created_at', { ascending: false }),
     adminClient
       .from('work_order_drive_attachment')
@@ -215,8 +210,11 @@ export default async function WorkOrderDetailPage({
   ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
   const items = activeQuotation?.quotation_item ?? []
   const totalServices = items.reduce((s: number, i: any) => s + (i.subtotal ?? 0), 0)
-  const activeInvoice = (invoices ?? [])[0] ?? null
   // Billing is the normal next step only once the work is done; earlier it stays a secondary action
+  const billing = await getOrderBilling(adminClient, id, ot.tenant_id)
+  const canInvoice = billing.pending.length > 0
+  // Payments are registered on each invoice; link the newest one that still has a balance
+  const unpaidInvoice = billing.liveInvoices.find(i => i.status !== 'paid')
   const workFinished = ['ready_for_delivery', 'delivered_with_balance', 'closed'].includes(ot.status)
 
   return (
@@ -479,40 +477,54 @@ export default async function WorkOrderDetailPage({
           </div>
 
           {/* Factura */}
-          {activeInvoice && (
+          {billing.liveInvoices.length > 0 && (
             <div className="bg-white border border-gray-200 rounded-xl p-4">
-              <div className="flex items-center justify-between mb-3">
-                <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">{t('detail.invoice')}</p>
-                <Link href={`/billing/${activeInvoice.id}`} className="text-xs text-slate-600 hover:underline font-medium">
-                  {t('detail.viewInvoice')}
-                </Link>
-              </div>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-mono font-bold text-gray-800">{activeInvoice.number}</p>
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                    activeInvoice.status === 'paid' ? 'bg-emerald-50 text-emerald-600' :
-                    activeInvoice.status === 'partially_paid' ? 'bg-amber-50 text-amber-600' :
-                    'bg-gray-50 text-gray-500'
-                  }`}>
-                    {activeInvoice.status === 'paid' ? t('detail.paid') :
-                     activeInvoice.status === 'partially_paid' ? t('detail.partiallyPaid') :
-                     activeInvoice.status === 'issued' ? t('detail.issued') : activeInvoice.status}
-                  </span>
-                </div>
-                <div className="text-right">
-                  <p className="font-bold text-gray-800">${(activeInvoice.total ?? 0).toLocaleString('es-CO')}</p>
-                  {activeInvoice.paid_amount > 0 && (
-                    <p className="text-xs text-gray-400">{t('detail.paidAmount', { amount: activeInvoice.paid_amount.toLocaleString('es-CO') })}</p>
-                  )}
-                </div>
-              </div>
+              <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">{t('detail.billing')}</p>
+              <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
+                {([
+                  ['approvedAmount', billing.approvedTotal, 'text-gray-800'],
+                  ['invoicedAmount', billing.invoicedTotal, 'text-gray-800'],
+                  ['pendingAmount', billing.pendingTotal, billing.pendingTotal > 0 ? 'text-amber-600' : 'text-gray-800'],
+                  ['balanceAmount', billing.invoicedTotal - billing.paidTotal, billing.invoicedTotal > billing.paidTotal ? 'text-amber-600' : 'text-emerald-600'],
+                ] as const).map(([key, value, cls]) => (
+                  <div key={key}>
+                    <dt className="text-xs text-gray-400">{t(`detail.${key}`)}</dt>
+                    <dd className={`font-bold ${cls}`}>${value.toLocaleString('es-CO', { maximumFractionDigits: 2 })}</dd>
+                  </div>
+                ))}
+              </dl>
+              <ul className="divide-y divide-gray-50 border-t border-gray-100">
+                {billing.liveInvoices.map(inv => (
+                  <li key={inv.id}>
+                    <Link href={`/billing/${inv.id}`} className="flex items-center justify-between gap-2 py-2.5 hover:bg-gray-50">
+                      <span className="min-w-0">
+                        <span className="font-mono font-bold text-gray-800 text-sm">{inv.number}</span>
+                        <span className={`ml-2 text-xs px-2 py-0.5 rounded-full font-medium ${
+                          inv.status === 'paid' ? 'bg-emerald-50 text-emerald-600' :
+                          inv.status === 'partially_paid' ? 'bg-amber-50 text-amber-600' :
+                          'bg-gray-50 text-gray-500'
+                        }`}>
+                          {inv.status === 'paid' ? t('detail.paid') :
+                           inv.status === 'partially_paid' ? t('detail.partiallyPaid') :
+                           inv.status === 'issued' ? t('detail.issued') : inv.status}
+                        </span>
+                      </span>
+                      <span className="text-right shrink-0">
+                        <span className="block text-sm font-bold text-gray-800">${Number(inv.total ?? 0).toLocaleString('es-CO')}</span>
+                        {inv.paid_amount > 0 && (
+                          <span className="block text-xs text-gray-400">{t('detail.paidAmount', { amount: Number(inv.paid_amount).toLocaleString('es-CO') })}</span>
+                        )}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 
-          {/* Crear factura si hay cotización aprobada y no hay factura */}
-          {workFinished && activeQuotation?.status === 'approved' && !activeInvoice && (
-            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center justify-between">
+          {/* Facturar lo aprobado que falta, cuando el trabajo ya terminó */}
+          {workFinished && canInvoice && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-medium text-emerald-800">{t('detail.quoteApproved')}</p>
                 <p className="text-xs text-emerald-600 mt-0.5">{t('detail.canCreateInvoice')}</p>
@@ -538,7 +550,7 @@ export default async function WorkOrderDetailPage({
                 className="flex items-center gap-2 text-sm text-gray-700 hover:text-slate-800 p-2 rounded-lg hover:bg-gray-50 transition-colors">
                 <span>📋</span> {activeQuotation ? t('detail.editQuotation') : 'Crear cotización'}
               </Link>
-              {activeQuotation?.status === 'approved' && !activeInvoice && (
+              {canInvoice && (
                 <Link href={`/billing/new?work_order_id=${id}`}
                   className="flex items-center gap-2 text-sm text-gray-700 hover:text-slate-800 p-2 rounded-lg hover:bg-gray-50 transition-colors">
                   <span>🧾</span>
@@ -548,8 +560,8 @@ export default async function WorkOrderDetailPage({
                   </span>
                 </Link>
               )}
-              {activeInvoice && activeInvoice.status !== 'paid' && (
-                <Link href={`/billing/${activeInvoice.id}`}
+              {unpaidInvoice && (
+                <Link href={`/billing/${unpaidInvoice.id}`}
                   className="flex items-center gap-2 text-sm text-gray-700 hover:text-slate-800 p-2 rounded-lg hover:bg-gray-50 transition-colors">
                   <span>💳</span> {t('detail.registerPayment')}
                 </Link>

@@ -5,16 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { checkPermission } from '@/lib/permissions'
-
-// Default payment methods seeded on first use
-const DEFAULT_PAYMENT_METHODS = [
-  { name: 'Efectivo',          type: 'cash',     is_active: true },
-  { name: 'Tarjeta débito',    type: 'card',     is_active: true },
-  { name: 'Tarjeta crédito',   type: 'card',     is_active: true },
-  { name: 'Transferencia',     type: 'transfer', is_active: true },
-  { name: 'Nequi',             type: 'qr',       is_active: true },
-  { name: 'DaviPlata',         type: 'qr',       is_active: true },
-]
+import { DEFAULT_PAYMENT_METHODS } from '@/lib/paymentMethods'
 
 async function getAuthedProfile() {
   const supabase = await createClient()

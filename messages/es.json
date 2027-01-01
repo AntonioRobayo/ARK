@@ -166,7 +166,12 @@
       "registerPayment": "Registrar pago",
       "scheduleAppointment": "Agendar próxima cita",
       "statusHistory": "Historial de estados",
-      "noHistory": "Sin historial"
+      "noHistory": "Sin historial",
+      "billing": "Facturación",
+      "approvedAmount": "Aprobado",
+      "invoicedAmount": "Facturado",
+      "pendingAmount": "Por facturar",
+      "balanceAmount": "Saldo por cobrar"
     },
     "time": {
       "title": "Tiempo registrado",
@@ -506,7 +511,7 @@
       "noQuotation": "No hay cotización aprobada",
       "noQuotationHint": "Primero aprueba la cotización de la OT",
       "goToQuotation": "Ir a cotización",
-      "itemsTitle": "Ítems de la cotización COT-{n}",
+      "itemsTitle": "Ítems aprobados por facturar",
       "table": {
         "description": "Descripción",
         "qty": "Cant.",
@@ -519,7 +524,16 @@
       "dueDate": "Fecha de vencimiento (opcional)",
       "notes": "Notas",
       "notesPlaceholder": "Términos, condiciones...",
-      "submit": "Emitir factura por ${amount}"
+      "submit": "Emitir factura por ${amount}",
+      "itemsHint": "Desmarca lo que vayas a facturar después.",
+      "submitting": "Emitiendo...",
+      "allInvoiced": "Todo lo aprobado ya está facturado",
+      "allInvoicedHint": "El trabajo adicional aparecerá aquí cuando se apruebe su cotización",
+      "errors": {
+        "no_items": "Selecciona al menos un ítem.",
+        "items_not_billable": "Alguno de los ítems ya fue facturado o dejó de estar aprobado. Revisa la lista.",
+        "failed": "No se pudo crear la factura. Intenta de nuevo."
+      }
     },
     "detail": {
       "back": "← Facturación",
@@ -553,7 +567,21 @@
       "submitPayment": "Registrar pago",
       "voidInvoice": "Anular factura",
       "voidConfirm": "¿Anular esta factura?",
-      "notes": "Notas"
+      "notes": "Notas",
+      "mySession": "Mi caja abierta",
+      "noOpenSession": "No hay ninguna caja abierta: el pago no quedará registrado en caja.",
+      "notInCash": "Pago guardado, pero no quedó en caja porque no hay una sesión abierta.",
+      "configureMethods": "Configura un método de pago.",
+      "saving": "Guardando...",
+      "errors": {
+        "invoice_not_found": "No se encontró la factura.",
+        "invoice_not_payable": "Esta factura ya no admite pagos.",
+        "invalid_amount": "Escribe un monto mayor que cero.",
+        "amount_over_balance": "El monto es mayor que el saldo.",
+        "method_required": "Elige un método de pago.",
+        "register_not_found": "No se encontró la caja.",
+        "failed": "No se pudo registrar el pago. Intenta de nuevo."
+      }
     }
   },
   "reports": {

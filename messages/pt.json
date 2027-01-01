@@ -166,7 +166,12 @@
       "registerPayment": "Registrar pagamento",
       "scheduleAppointment": "Agendar próximo atendimento",
       "statusHistory": "Histórico de status",
-      "noHistory": "Sem histórico"
+      "noHistory": "Sem histórico",
+      "billing": "Faturamento",
+      "approvedAmount": "Aprovado",
+      "invoicedAmount": "Faturado",
+      "pendingAmount": "A faturar",
+      "balanceAmount": "Saldo a receber"
     }
   },
   "quotation": {
@@ -490,7 +495,7 @@
       "noQuotation": "Sem orçamento aprovado",
       "noQuotationHint": "Primeiro aprove o orçamento da OS",
       "goToQuotation": "Ir para orçamento",
-      "itemsTitle": "Itens do orçamento ORC-{n}",
+      "itemsTitle": "Itens aprovados a faturar",
       "table": {
         "description": "Descrição",
         "qty": "Qtd.",
@@ -503,7 +508,16 @@
       "dueDate": "Data de vencimento (opcional)",
       "notes": "Notas",
       "notesPlaceholder": "Termos, condições...",
-      "submit": "Emitir fatura de ${amount}"
+      "submit": "Emitir fatura de ${amount}",
+      "itemsHint": "Desmarque o que for faturar depois.",
+      "submitting": "Emitindo...",
+      "allInvoiced": "Tudo o que foi aprovado já está faturado",
+      "allInvoicedHint": "O trabalho adicional aparecerá aqui quando o orçamento for aprovado",
+      "errors": {
+        "no_items": "Selecione pelo menos um item.",
+        "items_not_billable": "Algum item já foi faturado ou deixou de estar aprovado. Revise a lista.",
+        "failed": "Não foi possível criar a fatura. Tente novamente."
+      }
     },
     "detail": {
       "back": "← Faturamento",
@@ -537,7 +551,21 @@
       "submitPayment": "Registrar pagamento",
       "voidInvoice": "Anular fatura",
       "voidConfirm": "Anular esta fatura?",
-      "notes": "Notas"
+      "notes": "Notas",
+      "mySession": "Meu caixa aberto",
+      "noOpenSession": "Não há caixa aberto: o pagamento não ficará registrado no caixa.",
+      "notInCash": "Pagamento salvo, mas não entrou no caixa porque não há sessão aberta.",
+      "configureMethods": "Configure uma forma de pagamento.",
+      "saving": "Salvando...",
+      "errors": {
+        "invoice_not_found": "Fatura não encontrada.",
+        "invoice_not_payable": "Esta fatura não aceita mais pagamentos.",
+        "invalid_amount": "Informe um valor maior que zero.",
+        "amount_over_balance": "O valor é maior que o saldo.",
+        "method_required": "Escolha uma forma de pagamento.",
+        "register_not_found": "Caixa não encontrado.",
+        "failed": "Não foi possível registrar o pagamento. Tente novamente."
+      }
     }
   },
   "reports": {

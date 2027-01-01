@@ -2,9 +2,10 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
-import { recordPayment, voidInvoice } from './actions'
+import { voidInvoice } from './actions'
+import { PaymentForm } from './PaymentForm'
+import { ensureDefaultPaymentMethods } from '@/lib/paymentMethods'
 import { DafactEmitPanel } from './DafactEmitPanel'
-import { MoneyInput } from '@/components/ui/MoneyInput'
 import { getTranslations } from 'next-intl/server'
 import { LocalDateOnly } from '@/components/local-date'
 import { VoidInvoiceButton } from './VoidInvoiceButton'
@@ -34,7 +35,9 @@ export default async function InvoiceDetailPage({
   const { data: myProfile } = await adminClient.from('user_profile').select('tenant_id').eq('id', user.id).single()
   if (!myProfile?.tenant_id) redirect('/superadmin')
 
-  const [{ data: invoice }, { data: payments }, { data: paymentMethods }, { data: cashRegisters }, { data: tenant }] = await Promise.all([
+  await ensureDefaultPaymentMethods(adminClient, myProfile.tenant_id)
+
+  const [{ data: invoice }, { data: payments }, { data: paymentMethods }, { data: cashRegisters }, { data: tenant }, { count: openSessions }] = await Promise.all([
     adminClient.from('invoice')
       .select(`
         *,
@@ -49,6 +52,7 @@ export default async function InvoiceDetailPage({
     adminClient.from('payment_method').select('id, name').eq('tenant_id', myProfile.tenant_id).eq('is_active', true).order('name'),
     adminClient.from('cash_register').select('id, name').eq('tenant_id', myProfile.tenant_id).eq('is_active', true).order('name'),
     adminClient.from('tenants').select('settings').eq('id', myProfile.tenant_id).single(),
+    adminClient.from('cash_session').select('id', { count: 'exact', head: true }).eq('tenant_id', myProfile.tenant_id).eq('status', 'open'),
   ])
 
   if (!invoice) notFound()
@@ -70,7 +74,6 @@ export default async function InvoiceDetailPage({
   const tenantSettings = (tenant?.settings ?? {}) as Record<string, string>
   const hasDafact = !!tenantSettings.dafact_api_key
   const dafactEmitted = !!(invoice as any).dafact_cufe
-  const invoiceLines = (invoice.invoice_line ?? []) as any[]
 
   return (
     <div className="max-w-4xl">
@@ -80,12 +83,12 @@ export default async function InvoiceDetailPage({
         <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${s.cls}`}>{s.label}</span>
       </div>
 
-      <div className="grid grid-cols-3 gap-5">
-        <div className="col-span-2 space-y-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2 space-y-5 min-w-0">
 
           {/* Info */}
           <div className="bg-white border border-gray-200 rounded-xl p-4">
-            <div className="flex justify-between items-start">
+            <div className="flex flex-wrap justify-between items-start gap-3">
               <div>
                 <p className="text-xs text-gray-400 uppercase tracking-wide mb-2">{t('detail.invoiceData')}</p>
                 <p className="text-sm text-gray-700">
@@ -113,7 +116,7 @@ export default async function InvoiceDetailPage({
           </div>
 
           {/* Líneas */}
-          <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+          <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-100">
@@ -198,53 +201,18 @@ export default async function InvoiceDetailPage({
           {canPay && (
             <div className="bg-white border border-gray-200 rounded-xl p-4">
               <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-3">{t('detail.registerPayment')}</p>
-              <form action={recordPayment} className="space-y-3">
-                <input type="hidden" name="invoice_id" value={invoice.id} />
-                <input type="hidden" name="work_order_id" value={wo?.id ?? ''} />
-                <div>
-                  <label className="block text-xs text-gray-400 mb-1">{t('detail.paymentAmount')}</label>
-                  <MoneyInput name="amount" defaultValue={saldo} min={0.01}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400" />
-                </div>
-                <div>
-                  <label className="block text-xs text-gray-400 mb-1">{t('detail.paymentMethod')}</label>
-                  <select name="payment_method_id" className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400">
-                    <option value="">Sin especificar</option>
-                    {(paymentMethods ?? []).map((pm: any) => (
-                      <option key={pm.id} value={pm.id}>{pm.name}</option>
-                    ))}
-                  </select>
-                  {(paymentMethods ?? []).length === 0 && (
-                    <p className="text-xs text-amber-600 mt-1">No hay métodos de pago configurados. <a href="/settings/payment-methods" className="underline">Configúralos aquí.</a></p>
-                  )}
-                </div>
-                {(cashRegisters ?? []).length > 0 && (
-                  <div>
-                    <label className="block text-xs text-gray-400 mb-1">{t('detail.cashRegister')}</label>
-                    <select name="cash_register_id" className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400">
-                      <option value="">Sin especificar</option>
-                      {cashRegisters!.map((cr: any) => (
-                        <option key={cr.id} value={cr.id}>{cr.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                <div>
-                  <label className="block text-xs text-gray-400 mb-1">{t('detail.reference')}</label>
-                  <input name="reference" type="text"
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
-                    placeholder={t('detail.referencePlaceholder')} />
-                </div>
-                <button type="submit"
-                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-2 rounded-lg text-sm transition-colors">
-                  {t('detail.submitPayment')}
-                </button>
-              </form>
+              <PaymentForm
+                invoiceId={invoice.id}
+                balance={Math.round(saldo * 100) / 100}
+                paymentMethods={paymentMethods ?? []}
+                cashRegisters={cashRegisters ?? []}
+                hasOpenSession={(openSessions ?? 0) > 0}
+              />
             </div>
           )}
 
           {/* Anular */}
-          {['issued', 'partially_paid', 'draft'].includes(invoice.status) && (
+          {['issued', 'partially_paid', 'draft'].includes(invoice.status) && !dafactEmitted && (
             <VoidInvoiceButton
               invoiceId={invoice.id}
               label={t('detail.voidInvoice')}
@@ -299,16 +267,7 @@ export default async function InvoiceDetailPage({
               </div>
             </div>
           ) : hasDafact && invoice.status !== 'void' ? (
-            <DafactEmitPanel
-              invoiceId={invoice.id}
-              lines={invoiceLines.map(l => ({
-                id: l.id,
-                description: l.description,
-                quantity: l.quantity,
-                unit_price: l.unit_price,
-                subtotal: l.subtotal,
-              }))}
-            />
+            <DafactEmitPanel invoiceId={invoice.id} />
           ) : null}
         </div>
       </div>

@@ -6,6 +6,7 @@ const AWAITING_APPROVAL = ['in_diagnosis', 'quotation_sent', 'awaiting_authoriza
 /**
  * An approved quotation authorizes the work order, so it shows up in Taller "Por iniciar".
  * Orders already further along (a supplement approved during the repair) are left as they are.
+ * Approved parts are reserved here too, whoever approves.
  * `changedBy` is null when the customer approves from the email link.
  */
 export async function authorizeOnApproval(
@@ -13,6 +14,14 @@ export async function authorizeOnApproval(
   workOrderId: string,
   changedBy: string | null = null,
 ) {
+  // Before the status check: additional work approved during the repair also needs its parts
+  const { error: reserveError } = await admin.rpc('reserve_approved_items', {
+    p_work_order_id: workOrderId,
+    p_user_id: changedBy,
+  })
+  // A failed reservation must not block the approval
+  if (reserveError) console.error('reserve_approved_items', reserveError.message)
+
   const { data: order } = await admin
     .from('work_order')
     .select('status')
