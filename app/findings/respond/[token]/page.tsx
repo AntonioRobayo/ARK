@@ -83,7 +83,7 @@ export default function FindingsRespondPage() {
     maxWidth: 520, width: '100%', overflow: 'hidden',
   }
   const header: React.CSSProperties = {
-    background: '#1F2937', padding: '20px 32px', textAlign: 'center',
+    background: '#1F2937', padding: '20px clamp(16px, 5vw, 32px)', textAlign: 'center',
   }
 
   const logoHeader = (
@@ -104,11 +104,11 @@ export default function FindingsRespondPage() {
   )
 
   if (error && !data) return (
-    <div style={{ ...base, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 16px' }}>
+    <div style={{ ...base, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'clamp(16px, 5vw, 40px) 12px' }}>
       <div style={card}>
         {logoHeader}
         <div style={{ borderTop: '4px solid #FF7316' }} />
-        <div style={{ padding: '40px 32px', textAlign: 'center' }}>
+        <div style={{ padding: '40px clamp(16px, 5vw, 32px)', textAlign: 'center' }}>
           <div style={{ fontSize: 40, marginBottom: 16 }}>❓</div>
           <p style={{ color: '#6B7280' }}>{error}</p>
         </div>
@@ -117,11 +117,11 @@ export default function FindingsRespondPage() {
   )
 
   if (submitted || data?.alreadyResponded) return (
-    <div style={{ ...base, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 16px' }}>
+    <div style={{ ...base, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'clamp(16px, 5vw, 40px) 12px' }}>
       <div style={card}>
         {logoHeader}
         <div style={{ borderTop: '4px solid #FF7316' }} />
-        <div style={{ padding: '40px 32px', textAlign: 'center' }}>
+        <div style={{ padding: '40px clamp(16px, 5vw, 32px)', textAlign: 'center' }}>
           <div style={{ fontSize: 48, marginBottom: 16 }}>{data?.alreadyResponded ? '✓' : '✅'}</div>
           <h1 style={{ margin: '0 0 12px', fontSize: 22, fontWeight: 700, color: '#1F2937' }}>
             {data?.alreadyResponded ? 'Ya registramos tu respuesta' : '¡Respuesta enviada!'}
@@ -132,7 +132,7 @@ export default function FindingsRespondPage() {
               : 'El equipo del taller ya tiene tu respuesta y procederá en consecuencia.'}
           </p>
         </div>
-        <div style={{ borderTop: '1px solid #F3F4F6', padding: '20px 32px', background: '#FAFAFA', textAlign: 'center' }}>
+        <div style={{ borderTop: '1px solid #F3F4F6', padding: '20px clamp(16px, 5vw, 32px)', background: '#FAFAFA', textAlign: 'center' }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo-ark.png" alt="ARK Workshop" style={{ height: 24, width: 'auto', opacity: 0.5 }} />
         </div>
@@ -141,11 +141,11 @@ export default function FindingsRespondPage() {
   )
 
   return (
-    <div style={{ ...base, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 16px' }}>
+    <div style={{ ...base, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'clamp(16px, 5vw, 40px) 12px' }}>
       <div style={card}>
         {logoHeader}
         <div style={{ borderTop: '4px solid #FF7316' }} />
-        <div style={{ padding: '32px 32px 24px' }}>
+        <div style={{ padding: '32px clamp(16px, 5vw, 32px) 24px' }}>
           <div style={{ textAlign: 'center', marginBottom: 24 }}>
             <div style={{ fontSize: 36, marginBottom: 8 }}>🔍</div>
             <h1 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 700, color: '#1F2937' }}>
@@ -178,7 +178,7 @@ export default function FindingsRespondPage() {
                   <button
                     onClick={() => setDecisions(d => ({ ...d, [f.id]: 'approve_quote' }))}
                     style={{
-                      flex: 1, padding: '10px 8px', border: 'none', cursor: 'pointer',
+                      flex: 1, minHeight: 44, padding: '10px 8px', border: 'none', cursor: 'pointer',
                       fontSize: 13, fontWeight: 600, borderRight: '1px solid #E5E7EB',
                       background: decisions[f.id] === 'approve_quote' ? '#DCFCE7' : '#FAFAFA',
                       color: decisions[f.id] === 'approve_quote' ? '#16A34A' : '#6B7280',
@@ -190,7 +190,7 @@ export default function FindingsRespondPage() {
                   <button
                     onClick={() => setDecisions(d => ({ ...d, [f.id]: 'note_only' }))}
                     style={{
-                      flex: 1, padding: '10px 8px', border: 'none', cursor: 'pointer',
+                      flex: 1, minHeight: 44, padding: '10px 8px', border: 'none', cursor: 'pointer',
                       fontSize: 13, fontWeight: 600,
                       background: decisions[f.id] === 'note_only' ? '#FEF9C3' : '#FAFAFA',
                       color: decisions[f.id] === 'note_only' ? '#A16207' : '#6B7280',
@@ -222,7 +222,7 @@ export default function FindingsRespondPage() {
             {submitting ? 'Enviando…' : 'Confirmar respuesta'}
           </button>
         </div>
-        <div style={{ borderTop: '1px solid #F3F4F6', padding: '16px 32px', background: '#FAFAFA', textAlign: 'center' }}>
+        <div style={{ borderTop: '1px solid #F3F4F6', padding: '16px clamp(16px, 5vw, 32px)', background: '#FAFAFA', textAlign: 'center' }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo-ark.png" alt="ARK Workshop" style={{ height: 24, width: 'auto', opacity: 0.5 }} />
         </div>

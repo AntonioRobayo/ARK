@@ -60,13 +60,13 @@ export default function QuotationRespondPage() {
   }, [token])
 
   const logoHeader = data ? (
-    <div style={{ background: '#1F2937', padding: '24px 32px', textAlign: 'center', borderRadius: '16px 16px 0 0' }}>
+    <div style={{ background: '#1F2937', padding: '24px clamp(16px, 5vw, 32px)', textAlign: 'center', borderRadius: '16px 16px 0 0' }}>
       <img src="/logo-ark-slogan.png" alt="ARK Workshop" style={{ height: 48, display: 'inline-block' }} />
     </div>
   ) : null
 
   const workshopStrip = data?.workshopName ? (
-    <div style={{ padding: '12px 32px', borderBottom: '1px solid #F3F4F6', background: '#FAFAFA', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+    <div style={{ padding: '12px clamp(16px, 5vw, 32px)', borderBottom: '1px solid #F3F4F6', background: '#FAFAFA', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         {data.workshopLogoUrl && (
           <img src={data.workshopLogoUrl} alt={data.workshopName} style={{ height: 32, maxWidth: 120, objectFit: 'contain' }} />
@@ -85,7 +85,7 @@ export default function QuotationRespondPage() {
 
   if (error || !data) return (
     <div style={{ minHeight: '100vh', background: '#F3F4F6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <div style={{ background: '#fff', borderRadius: 16, padding: '40px 32px', maxWidth: 480, textAlign: 'center', boxShadow: '0 4px 24px rgba(0,0,0,0.08)' }}>
+      <div style={{ background: '#fff', borderRadius: 16, padding: '40px clamp(16px, 5vw, 32px)', maxWidth: 480, textAlign: 'center', boxShadow: '0 4px 24px rgba(0,0,0,0.08)' }}>
         <div style={{ fontSize: 40, marginBottom: 16 }}>🔗</div>
         <h2 style={{ margin: '0 0 8px', color: '#1F2937', fontSize: 20 }}>Enlace no válido</h2>
         <p style={{ color: '#6B7280', fontSize: 14 }}>Este enlace no existe o ya no está disponible.</p>
@@ -126,11 +126,11 @@ export default function QuotationRespondPage() {
   }
 
   if (data.alreadyResponded || submitted) return (
-    <div style={{ minHeight: '100vh', background: '#F3F4F6', padding: '40px 16px' }}>
+    <div style={{ minHeight: '100vh', background: '#F3F4F6', padding: 'clamp(16px, 5vw, 40px) 12px' }}>
       <div style={cardStyle}>
         {logoHeader}
         {workshopStrip}
-        <div style={{ padding: '40px 32px', textAlign: 'center' }}>
+        <div style={{ padding: '40px clamp(16px, 5vw, 32px)', textAlign: 'center' }}>
           <div style={{ width: 56, height: 56, background: '#F0FDF4', borderRadius: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, margin: '0 auto 20px' }}>✅</div>
           <h2 style={{ margin: '0 0 8px', color: '#1F2937', fontSize: 22 }}>¡Gracias por tu respuesta!</h2>
           <p style={{ color: '#6B7280', fontSize: 14, lineHeight: 1.6, margin: 0 }}>
@@ -138,7 +138,7 @@ export default function QuotationRespondPage() {
             El taller recibirá una notificación.
           </p>
         </div>
-        <div style={{ borderTop: '1px solid #F3F4F6', padding: '20px 32px', background: '#FAFAFA', textAlign: 'center' }}>
+        <div style={{ borderTop: '1px solid #F3F4F6', padding: '20px clamp(16px, 5vw, 32px)', background: '#FAFAFA', textAlign: 'center' }}>
           <img src="/logo-ark.png" alt="ARK" style={{ height: 24, opacity: 0.4, display: 'inline-block' }} />
         </div>
       </div>
@@ -146,12 +146,12 @@ export default function QuotationRespondPage() {
   )
 
   return (
-    <div style={{ minHeight: '100vh', background: '#F3F4F6', padding: '40px 16px' }}>
+    <div style={{ minHeight: '100vh', background: '#F3F4F6', padding: 'clamp(16px, 5vw, 40px) 12px' }}>
       <div style={cardStyle}>
         {logoHeader}
         <div style={{ height: 4, background: '#FF7316' }} />
         {workshopStrip}
-        <div style={{ padding: '32px 32px 0' }}>
+        <div style={{ padding: '32px clamp(16px, 5vw, 32px) 0' }}>
           <div style={{ width: 56, height: 56, background: '#FFF7ED', borderRadius: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, marginBottom: 20 }}>📋</div>
           <h1 style={{ margin: '0 0 6px', fontSize: 22, fontWeight: 700, color: '#1F2937' }}>Cotización {data.quotationNumber}</h1>
           <p style={{ margin: '0 0 4px', fontSize: 14, color: '#6B7280' }}>
@@ -174,19 +174,19 @@ export default function QuotationRespondPage() {
                   background: dec === 'approved' ? '#F0FDF4' : dec === 'rejected' ? '#FFF5F5' : '#FAFAFA',
                   transition: 'all 0.15s',
                 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-                    <div style={{ flex: 1 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                       <p style={{ margin: '0 0 2px', fontSize: 14, fontWeight: 600, color: '#1F2937' }}>{item.description}</p>
                       <p style={{ margin: 0, fontSize: 12, color: '#6B7280' }}>
                         {item.quantity} × {fmt(item.unitPrice)}
                         <span style={{ marginLeft: 8, fontWeight: 600, color: '#1F2937' }}>{fmt(item.subtotal)}</span>
                       </p>
                     </div>
-                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    <div style={{ display: 'flex', gap: 8 }}>
                       <button
                         onClick={() => setDecisions(prev => ({ ...prev, [item.id]: 'approved' }))}
                         style={{
-                          padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer', border: 'none',
+                          flex: 1, minHeight: 44, padding: '10px 8px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', border: 'none',
                           background: dec === 'approved' ? '#059669' : '#E5E7EB',
                           color: dec === 'approved' ? '#fff' : '#374151',
                           transition: 'all 0.15s',
@@ -195,7 +195,7 @@ export default function QuotationRespondPage() {
                       <button
                         onClick={() => setDecisions(prev => ({ ...prev, [item.id]: 'rejected' }))}
                         style={{
-                          padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer', border: 'none',
+                          flex: 1, minHeight: 44, padding: '10px 8px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', border: 'none',
                           background: dec === 'rejected' ? '#DC2626' : '#E5E7EB',
                           color: dec === 'rejected' ? '#fff' : '#374151',
                           transition: 'all 0.15s',
@@ -247,7 +247,7 @@ export default function QuotationRespondPage() {
           </button>
         </div>
 
-        <div style={{ borderTop: '1px solid #F3F4F6', padding: '20px 32px', background: '#FAFAFA', textAlign: 'center' }}>
+        <div style={{ borderTop: '1px solid #F3F4F6', padding: '20px clamp(16px, 5vw, 32px)', background: '#FAFAFA', textAlign: 'center' }}>
           <img src="/logo-ark.png" alt="ARK" style={{ height: 24, opacity: 0.4, display: 'inline-block' }} />
         </div>
       </div>
