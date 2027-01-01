@@ -6,6 +6,7 @@ import { STATUS_COLOR, STATUS_LABEL } from '@/lib/work-order-utils'
 import type { WorkOrderStatus } from '@/types/database'
 import { LocalDateOnly } from '@/components/local-date'
 import { AdBanner } from '@/components/ad-banner'
+import { ShopWorkCard, MyPhasesCard } from '@/components/dashboard/PhaseCards'
 import { DashboardFilters } from '@/components/dashboard/DashboardFilters'
 import { FinanceSummary, type FinanceRow } from '@/components/dashboard/FinanceSummary'
 import { formatRangeLabel, isValidTimeZone, resolveRange, RANGE_LABELS } from '@/lib/dashboard-range'
@@ -112,8 +113,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
     adminClient
       .from('work_order_area_phase')
       .select(`
-        id, phase_order, status,
-        work_order:work_order_id(id, number, vehicle:vehicle_id(plate, brand, model)),
+        id, phase_order, status, area_id, work_order_id,
+        work_order:work_order_id(id, number, status, vehicle:vehicle_id(plate, brand, model)),
         area:area_id(name, color)
       `)
       .eq('assigned_to_id', user.id)
@@ -136,6 +137,25 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
 
   // Mecánico solo ve sus OTs; los demás ven todas
   const ots = isMechanic ? allOTs.filter(o => myAssignedIds.has(o.id)) : allOTs
+
+  // ── Fases: tablero para supervisores, fases propias para los demás ─────
+  const mine = (myAreaPhases ?? [])
+    .map((p: any) => ({ ...p, assigned_to: null }))
+    .filter((p: any) => p.work_order && !['closed', 'cancelled', 'delivered_with_balance'].includes(p.work_order.status))
+  const boardIds = isOperational ? ots.map(o => o.id) : mine.map((p: any) => p.work_order_id)
+  const [{ data: boardPhases }, { data: boardAssignments }] = boardIds.length
+    ? await Promise.all([
+        adminClient.from('work_order_area_phase')
+          .select('id, work_order_id, area_id, phase_order, status, area:area_id(name, color), assigned_to:assigned_to_id(first_name, last_name)')
+          .in('work_order_id', boardIds)
+          .order('phase_order', { ascending: true }),
+        adminClient.from('ot_assignment')
+          .select('work_order_id, area_id, ot_work_session!inner(id)')
+          .in('work_order_id', boardIds)
+          .is('ot_work_session.ended_at', null),
+      ])
+    : [{ data: [] }, { data: [] }]
+  const runningKeys = new Set((boardAssignments ?? []).map((a: any) => `${a.work_order_id}:${a.area_id}`))
 
   // ── Clasificaciones ──────────────────────────────────────────────────────
   const overdueOTs   = ots.filter(o => o.deliveryDate && o.deliveryDate < todayStart)
@@ -341,49 +361,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
         </div>
       )}
 
-      {/* ── MIS FASES ASIGNADAS (cualquier rol con fases en work_order_area_phase) ── */}
-      {(myAreaPhases ?? []).length > 0 && (
-        <div className="bg-white border border-blue-200 rounded-xl overflow-hidden">
-          <div className="px-4 py-3 border-b border-blue-100 bg-blue-50 flex items-center justify-between">
-            <div>
-              <p className="font-semibold text-blue-800 text-sm">🔧 Mis fases asignadas</p>
-              <p className="text-xs text-blue-500 mt-0.5">{(myAreaPhases ?? []).length} fase{(myAreaPhases ?? []).length !== 1 ? 's' : ''} pendiente{(myAreaPhases ?? []).length !== 1 ? 's' : ''}</p>
-            </div>
-          </div>
-          <div className="divide-y divide-gray-50">
-            {(myAreaPhases ?? []).map((phase: any) => {
-              const wo = Array.isArray(phase.work_order) ? phase.work_order[0] : phase.work_order
-              const area = Array.isArray(phase.area) ? phase.area[0] : phase.area
-              const vehicle = Array.isArray(wo?.vehicle) ? wo?.vehicle[0] : wo?.vehicle
-              return (
-                <Link key={phase.id} href={`/work-orders/${wo?.id}`}
-                  className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50 transition-colors">
-                  <div className="flex items-center gap-2 flex-1 min-w-0">
-                    {area?.color && (
-                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: area.color }} />
-                    )}
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono text-sm font-bold text-gray-800">{wo?.number}</span>
-                        <span className="text-xs font-medium text-gray-500">{area?.name}</span>
-                        {phase.status === 'in_progress' && (
-                          <span className="text-xs px-1.5 py-0.5 rounded bg-blue-50 text-blue-600 font-medium">En proceso</span>
-                        )}
-                      </div>
-                      {vehicle && (
-                        <p className="text-xs text-gray-400 mt-0.5 truncate">
-                          {vehicle.plate}{vehicle.brand ? ` · ${vehicle.brand}` : ''}{vehicle.model ? ` ${vehicle.model}` : ''}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <span className="text-xs text-gray-300 shrink-0">Ver OT →</span>
-                </Link>
-              )
-            })}
-          </div>
-        </div>
-      )}
+      {/* ── FASES: supervisores ven todo el taller, los demás lo suyo ── */}
+      {isOperational
+        ? <ShopWorkCard orders={ots} phases={(boardPhases ?? []) as any[]} runningKeys={runningKeys} />
+        : <MyPhasesCard mine={mine as any[]} phases={(boardPhases ?? []) as any[]} />}
 
       {/* ── MECÁNICO: mis OTs asignadas ── */}
       {isMechanic && (
