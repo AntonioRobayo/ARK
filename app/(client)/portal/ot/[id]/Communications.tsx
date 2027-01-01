@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { formatCOP, itemMeta, type QuotationItem } from './quotationItems'
 
 interface Finding {
   id: string
@@ -17,7 +18,7 @@ interface Quotation {
   sent_at: string | null
   approved_at: string | null
   response_token: string | null
-  quotation_item: { id: string; description: string; customer_response: string | null }[] | null
+  quotation_item: QuotationItem[] | null
 }
 
 export interface AuditEntry {
@@ -32,12 +33,39 @@ interface Event {
   title: string
   detail?: string
   mine?: boolean
+  groups?: { label: string; approved: boolean; items: QuotationItem[] }[]
 }
 
 const formatDateTime = (value: string) =>
   new Date(value).toLocaleString('es-CO', {
     day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'America/Bogota',
   })
+
+function ItemGroup({ label, approved, items }: { label: string; approved: boolean; items: QuotationItem[] }) {
+  const total = items.reduce((sum, i) => sum + Number(i.subtotal), 0)
+  return (
+    <div className={`mt-2 rounded-xl border p-3 ${approved ? 'border-emerald-200 bg-emerald-50/50' : 'border-gray-200 bg-gray-50'}`}>
+      <div className="flex justify-between gap-3 text-xs font-semibold">
+        <span className={approved ? 'text-emerald-700' : 'text-gray-500'}>
+          {label} {items.length} {items.length === 1 ? 'ítem' : 'ítems'}
+        </span>
+        <span className={`tabular-nums shrink-0 ${approved ? 'text-gray-900' : 'text-gray-400 line-through'}`}>{formatCOP(total)}</span>
+      </div>
+      <ul className="mt-2 space-y-2">
+        {items.map((i) => (
+          <li key={i.id} className="flex items-start gap-2 text-xs">
+            <span aria-hidden className={`shrink-0 ${approved ? 'text-emerald-600' : 'text-gray-400'}`}>{approved ? '✓' : '✕'}</span>
+            <div className="flex-1 min-w-0">
+              <p className="text-gray-800 break-words">{i.description}</p>
+              <p className="text-gray-400 break-words">{itemMeta(i)}</p>
+            </div>
+            <span className="shrink-0 tabular-nums text-gray-600">{formatCOP(i.subtotal)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 /** What is still waiting for the customer, with a link to the same screen the email opens. */
 export function PendingResponses({ otId, findings, quotations }: {
@@ -127,23 +155,28 @@ export function CommunicationsTimeline({ receptionNotifiedAt, findings, quotatio
       events.push({ at, title: `Te enviaron la cotización ${q.number} para autorizar` })
     }
 
-    const names = new Map((q.quotation_item ?? []).map((i) => [i.id, i.description]))
+    const items = q.quotation_item ?? []
     const replies = audit.filter((a) => a.event === 'quotation.customer_responded' && a.details?.quotation_id === q.id)
     for (const reply of replies) {
       const decisions: Record<string, string> = reply.details?.decisions ?? {}
-      const list = (value: string) =>
-        Object.keys(decisions).filter((id) => decisions[id] === value).map((id) => names.get(id)).filter(Boolean).join(', ')
-      const approved = list('approved')
-      const rejected = list('rejected')
+      const groups = [
+        { label: 'Aprobaste', approved: true, items: items.filter((i) => decisions[i.id] === 'approved') },
+        { label: 'Rechazaste', approved: false, items: items.filter((i) => decisions[i.id] === 'rejected') },
+      ].filter((g) => g.items.length > 0)
       events.push({
         at: reply.created_at,
         title: `Respondiste la cotización ${q.number}`,
-        detail: [approved && `Aprobaste: ${approved}`, rejected && `Rechazaste: ${rejected}`].filter(Boolean).join(' · '),
+        groups,
         mine: true,
       })
     }
     if (replies.length === 0 && q.approved_at) {
-      events.push({ at: q.approved_at, title: `El taller registró como aprobada la cotización ${q.number}` })
+      const approved = items.filter((i) => i.customer_response !== 'rejected')
+      events.push({
+        at: q.approved_at,
+        title: `El taller registró como aprobada la cotización ${q.number}`,
+        groups: approved.length ? [{ label: 'Incluye', approved: true, items: approved }] : [],
+      })
     }
   }
 
@@ -157,10 +190,11 @@ export function CommunicationsTimeline({ receptionNotifiedAt, findings, quotatio
         {events.map((e, i) => (
           <li key={i} className="flex gap-3">
             <span aria-hidden className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${e.mine ? 'bg-emerald-500' : 'bg-orange-400'}`} />
-            <div className="min-w-0">
+            <div className="flex-1 min-w-0">
               <p className="text-sm font-medium text-gray-800">{e.title}</p>
               {e.detail && <p className="text-xs text-gray-500 mt-0.5 break-words">{e.detail}</p>}
               <p className="text-xs text-gray-400 mt-0.5">{formatDateTime(e.at)}</p>
+              {e.groups?.map((g) => <ItemGroup key={g.label} {...g} />)}
             </div>
           </li>
         ))}

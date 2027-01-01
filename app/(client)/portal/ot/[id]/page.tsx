@@ -5,6 +5,7 @@ import Link from 'next/link'
 import type { WorkOrderStatus } from '@/types/database'
 import { getReceivedDates, isPreviousOwnerOrder } from '../../history/owned'
 import { PendingResponses, CommunicationsTimeline } from './Communications'
+import { formatCOP, itemMeta } from './quotationItems'
 
 export const revalidate = 30
 
@@ -158,7 +159,7 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
       .order('created_at', { ascending: true }),
     adminClient
       .from('quotation')
-      .select('id, number, total, quotation_item(id, description, quantity, unit_price, subtotal, customer_response)')
+      .select('id, number, total, quotation_item(id, description, brand, reference, item_type, quantity, unit_price, subtotal, customer_response)')
       .eq('work_order_id', id)
       .eq('status', 'approved')
       .order('created_at', { ascending: true }),
@@ -173,7 +174,7 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
       .eq('work_order_id', id),
     adminClient
       .from('quotation')
-      .select('id, number, status, sent_at, approved_at, response_token, quotation_item(id, description, customer_response)')
+      .select('id, number, status, sent_at, approved_at, response_token, quotation_item(id, description, brand, reference, item_type, quantity, unit_price, subtotal, customer_response)')
       .eq('work_order_id', id)
       .neq('status', 'draft'),
     adminClient
@@ -413,15 +414,11 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
                       <div key={item.id} className="flex items-start justify-between gap-3 text-sm">
                         <div className="flex-1 min-w-0">
                           <p className="text-gray-800">{item.description}</p>
-                          {item.quantity > 1 && (
-                            <p className="text-xs text-gray-400 mt-0.5">
-                              {previousOwner ? `Cant. ${item.quantity}` : <>{item.quantity} × {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(item.unit_price)}</>}
-                            </p>
-                          )}
+                          <p className="text-xs text-gray-400 mt-0.5 break-words">{itemMeta(item, !previousOwner)}</p>
                         </div>
                         {!previousOwner && (
                           <span className="font-medium text-gray-900 shrink-0 tabular-nums">
-                            {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(item.subtotal)}
+                            {formatCOP(item.subtotal)}
                           </span>
                         )}
                       </div>
@@ -431,7 +428,7 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
                     <div className="mt-3 pt-3 border-t border-gray-100 flex justify-between text-sm font-semibold">
                       <span className="text-gray-700">Total</span>
                       <span className="text-gray-900 tabular-nums">
-                        {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(total)}
+                        {formatCOP(total)}
                       </span>
                     </div>
                   )}
