@@ -131,6 +131,7 @@ export default async function VehicleHistoryPage({
         Mis vehículos
       </Link>
 
+      <AdBanner placementSlug="client_portal_vehicle" />
       {/* Vehicle card */}
       <div className="rounded-2xl border border-gray-200 p-5 mb-5 bg-white">
         <div className="flex items-start gap-4">
@@ -291,7 +292,6 @@ export default async function VehicleHistoryPage({
       </div>
 
       {/* Work orders */}
-      <AdBanner placementSlug="client_portal_vehicle" />
 
       <h2 className="font-bold text-gray-900 text-lg mb-4">Historial técnico</h2>
 

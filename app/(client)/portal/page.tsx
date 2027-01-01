@@ -166,6 +166,7 @@ export default async function PortalHomePage() {
         <p className="text-sm text-gray-500 mt-1">{user.email}</p>
       </div>
 
+      <AdBanner placementSlug="client_portal_home" />
       {(incoming ?? []).map((t: any) => {
         const v = Array.isArray(t.vehicle) ? t.vehicle[0] : t.vehicle
         return (
@@ -320,7 +321,6 @@ export default async function PortalHomePage() {
           })}
         </div>
       )}
-      <AdBanner placementSlug="client_portal_home" />
     </div>
   )
 }
