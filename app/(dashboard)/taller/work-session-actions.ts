@@ -81,8 +81,8 @@ export async function startPhaseWorkSession(phaseId: string) {
   if (openSession) return { error: 'Session already active' }
 
   const now = new Date().toISOString()
-  // Si la fase ya fue iniciada, retroceder el inicio de la sesión a ese momento
-  const sessionStart = phase.started_at ?? now
+  // The timer counts from this click, not from when the phase became available
+  const sessionStart = now
 
   // acted_by_other: quien inicia no es el técnico asignado
   const actedByOther = user.id !== phase.assigned_to_id
@@ -118,6 +118,7 @@ export async function startPhaseWorkSession(phaseId: string) {
   ])
 
   revalidatePath('/taller')
+  revalidatePath(`/work-orders/${phase.work_order_id}`)
 }
 
 export async function startWorkSession(assignmentId: string) {

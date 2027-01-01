@@ -10,7 +10,7 @@ const REASON_STATES: WorkOrderStatus[] = ['cancelled', 'blocked_parts', 'blocked
 
 // Context shown to the user based on current status
 const CONTEXT: Partial<Record<WorkOrderStatus, { message: string; detail: string }>> = {
-  received:               { message: 'Vehículo recibido en el taller', detail: 'Cuando el técnico inicie la inspección, avanza al diagnóstico.' },
+  received:               { message: 'Vehículo recibido en el taller', detail: 'Completa la fase de Recepción para pasar a diagnóstico.' },
   in_diagnosis:           { message: 'En diagnóstico', detail: 'Registra los hallazgos y la cotización. Cuando el cliente autorice, avanza.' },
   quotation_sent:         { message: 'Cotización enviada al cliente', detail: 'Esperando respuesta del cliente. Puedes marcar como autorizado cuando confirme.' },
   awaiting_authorization: { message: 'Esperando autorización del cliente', detail: 'El cliente está revisando la propuesta.' },

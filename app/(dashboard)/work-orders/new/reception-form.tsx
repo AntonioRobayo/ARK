@@ -92,6 +92,10 @@ export function ReceptionForm({ customerId, vehicleId, appointmentId, currentMil
       if (!(val instanceof File)) newFd.append(key, val)
     }
 
+    // datetime-local has no time zone; the server would read it as UTC
+    const delivery = newFd.get('estimated_delivery_at')
+    if (delivery) newFd.set('estimated_delivery_at', new Date(String(delivery)).toISOString())
+
     // Compress each photo batch before sending
     for (const fieldName of ['reception_photos', 'repuestos_photos', 'custodia_photos']) {
       for (const f of original.getAll(fieldName)) {

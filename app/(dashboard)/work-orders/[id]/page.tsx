@@ -155,7 +155,12 @@ export default async function WorkOrderDetailPage({
   }
 
   const t = await getTranslations('workOrders')
-  const transitions = STATUS_TRANSITIONS[ot.status as WorkOrderStatus] ?? []
+  // Diagnosis can't start while Recepción is still open
+  const receptionOpen = (areaPhases ?? []).some(
+    (p: any) => p.status === 'in_progress' && p.area?.name?.toLowerCase().includes('recep')
+  )
+  const transitions = (STATUS_TRANSITIONS[ot.status as WorkOrderStatus] ?? [])
+    .filter(to => !(receptionOpen && to === 'in_diagnosis'))
   const allQuotations = quotations ?? []
   // Summary card shows the most recent approved quotation (confirmed work).
   // If there's also a draft/sent supplement, it's noted separately.

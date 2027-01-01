@@ -7,7 +7,7 @@ import {
   assignTechnicianToPhase,
   updatePhaseStatus,
 } from '@/app/(dashboard)/work-orders/[id]/area-route-actions'
-import { pauseWorkSession } from '@/app/(dashboard)/taller/work-session-actions'
+import { pauseWorkSession, startPhaseWorkSession } from '@/app/(dashboard)/taller/work-session-actions'
 
 const STATUS_LABEL: Record<string, string> = {
   pending: 'Pendiente',
@@ -192,6 +192,16 @@ export function AreaRouteSection({ otId, otNumber, phases, areas, users, activeS
                             Completar
                           </button>
                         </form>
+                        {!activeSessionByArea[phase.area_id] && phase.assigned_to_id && (
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => startTransition(async () => { await startPhaseWorkSession(phase.id) })}
+                            className="text-xs px-2.5 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg font-medium transition-colors"
+                          >
+                            ▶ Iniciar
+                          </button>
+                        )}
                         {activeSessionByArea[phase.area_id] && (
                           <button
                             type="button"
