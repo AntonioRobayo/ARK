@@ -1,13 +1,18 @@
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { NextRequest, NextResponse } from 'next/server'
+import { safeInternalPath } from '@/lib/safe-redirect'
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url)
   const code       = searchParams.get('code')
   const tokenHash  = searchParams.get('token_hash')
   const type       = searchParams.get('type')
-  const next       = searchParams.get('next') ?? '/auth/update-password'
+  const next       = safeInternalPath(
+    searchParams.get('next'),
+    ['/auth/update-password', '/onboarding', '/dashboard'],
+    '/auth/update-password',
+  )
 
   const cookieStore = await cookies()
   const supabase = createServerClient(

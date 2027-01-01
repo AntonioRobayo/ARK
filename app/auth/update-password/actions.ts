@@ -2,11 +2,13 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
+import { safeInternalPath } from '@/lib/safe-redirect'
 
 export async function updatePassword(formData: FormData) {
   const password = formData.get('password') as string
   const confirm  = formData.get('confirm') as string
-  const next     = (formData.get('next') as string | null) || null
+  const rawNext  = (formData.get('next') as string | null) || null
+  const next     = rawNext ? safeInternalPath(rawNext, ['/onboarding', '/dashboard'], '') || null : null
 
   const errorBase = '/auth/update-password'
     + (next ? `?next=${encodeURIComponent(next)}&error=` : '?error=')
