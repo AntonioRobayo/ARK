@@ -9,8 +9,9 @@ export default async function NewRecordPage({
   searchParams: Promise<{ vehicle?: string }>
 }) {
   const { vehicle } = await searchParams
-  const { vehicles } = await getOwnedVehicles()
-  if (vehicles.length === 0) redirect('/portal')
+  const { vehicles: owned, unlocked } = await getOwnedVehicles()
+  const vehicles = owned.filter((v) => unlocked.has(v.id))
+  if (vehicles.length === 0) redirect(owned.length > 0 ? '/portal/license' : '/portal')
 
   const selected = vehicles.find((v) => v.id === vehicle)?.id ?? vehicles[0].id
 

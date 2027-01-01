@@ -24,6 +24,28 @@ function todayPlusDays(n: number): string {
 
 const ALERT_DAYS = [0, 7, 15] // expiry exactly today, in 7 days, or in 15 days
 
+// ─── License gate ─────────────────────────────────────────────────────────────
+// Vehicles beyond the free one stay silent until the owner unlocks them.
+// The rule lives in SQL (portal_unlocked_vehicles) so the portal and this job agree.
+
+const unlockedCache = new Map<string, Set<string>>()
+
+async function isUnlocked(
+  admin: ReturnType<typeof createClient>,
+  vehicleId: string,
+  appUserId: string | null,
+  email: string,
+): Promise<boolean> {
+  const key = `${appUserId ?? ''}|${email}`
+  let set = unlockedCache.get(key)
+  if (!set) {
+    const { data } = await admin.rpc('portal_unlocked_vehicles', { p_user_id: appUserId, p_email: email })
+    set = new Set(((data ?? []) as { vehicle_id: string }[]).map((row) => row.vehicle_id))
+    unlockedCache.set(key, set)
+  }
+  return set.has(vehicleId)
+}
+
 // ─── Email send helper ────────────────────────────────────────────────────────
 
 async function sendEmail(to: string, subject: string, html: string) {
@@ -126,6 +148,7 @@ Deno.serve(async (req) => {
   let soatSent = 0
   let tecnoSent = 0
   const errors: string[] = []
+  unlockedCache.clear() // a warm instance must not reuse yesterday's licenses
 
   // Computed per request: a warm instance would otherwise keep yesterday's dates
   for (const alertDate of ALERT_DAYS.map(n => todayPlusDays(n))) {
@@ -151,7 +174,7 @@ Deno.serve(async (req) => {
       for (const link of vcLinks ?? []) {
         const { data: customer } = await admin
           .from('customer')
-          .select('first_name, last_name, email')
+          .select('first_name, last_name, email, app_user_id')
           .eq('id', link.customer_id)
           .is('deleted_at', null)
           .single()
@@ -159,6 +182,7 @@ Deno.serve(async (req) => {
         const email = customer?.email?.trim().toLowerCase()
         if (!customer || !email || notified.has(email)) continue
         notified.add(email)
+        if (!(await isUnlocked(admin, v.id, customer.app_user_id, email))) continue
 
         try {
           const html = alertEmailHtml({
@@ -197,7 +221,7 @@ Deno.serve(async (req) => {
       for (const link of vcLinks ?? []) {
         const { data: customer } = await admin
           .from('customer')
-          .select('first_name, last_name, email')
+          .select('first_name, last_name, email, app_user_id')
           .eq('id', link.customer_id)
           .is('deleted_at', null)
           .single()
@@ -205,6 +229,7 @@ Deno.serve(async (req) => {
         const email = customer?.email?.trim().toLowerCase()
         if (!customer || !email || notified.has(email)) continue
         notified.add(email)
+        if (!(await isUnlocked(admin, v.id, customer.app_user_id, email))) continue
 
         try {
           const html = alertEmailHtml({

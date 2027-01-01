@@ -7,7 +7,8 @@ const str = (value: unknown) => (value == null ? '' : String(value))
 
 export default async function EditRecordPage({ params }: { params: Promise<{ recordId: string }> }) {
   const { recordId } = await params
-  const { user, admin, vehicles } = await getOwnedVehicles()
+  const { user, admin, vehicles: owned, unlocked } = await getOwnedVehicles()
+  const vehicles = owned.filter((v) => unlocked.has(v.id))
 
   const { data: record } = await admin
     .from('vehicle_service_record')

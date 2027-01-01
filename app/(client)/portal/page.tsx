@@ -1,5 +1,6 @@
 ﻿import { createPortalClient } from '@/lib/supabase/portal'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getUnlockedVehicleIds } from '@/lib/portal-license'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import type { WorkOrderStatus } from '@/types/database'
@@ -152,6 +153,8 @@ export default async function PortalHomePage() {
     for (const t of extra ?? []) tenantMap[t.id] = t.name
   }
 
+  const unlocked = await getUnlockedVehicleIds(adminClient, user.id, user.email!)
+
   const customerTenantMap = Object.fromEntries(customerList.map((c: any) => [c.id, c.tenant_id]))
   const multiTenant = tenantIds.length > 1
 
@@ -249,7 +252,12 @@ export default async function PortalHomePage() {
         </a>
       </div>
 
-      <h2 className="text-lg font-bold text-gray-900 mb-4">Mis vehículos</h2>
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-lg font-bold text-gray-900">Mis vehículos</h2>
+        {vehicles.length > 1 && (
+          <Link href="/portal/license" className="text-sm font-semibold text-orange-600 hover:underline">Mi licencia</Link>
+        )}
+      </div>
 
       {vehicles.length === 0 ? (
         <div className="rounded-2xl border border-gray-100 bg-gray-50 p-8 text-center">
@@ -293,6 +301,11 @@ export default async function PortalHomePage() {
                   <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
                 </svg>
               </div>
+              {!unlocked.has(v.id) ? (
+                <p className="mt-3 pt-3 border-t border-gray-100 text-xs font-semibold text-amber-700">
+                  🔒 Historial y alertas bloqueados · sus órdenes siguen activas
+                </p>
+              ) : (
               <div className="mt-3 pt-3 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {chips.map((c) => (
                   <div key={c.label} className={`rounded-xl border px-3 py-2 ${c.cls}`}>
@@ -316,6 +329,7 @@ export default async function PortalHomePage() {
                   </p>
                 </div>
               </div>
+              )}
             </Link>
             )
           })}

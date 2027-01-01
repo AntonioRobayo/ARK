@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { createPortalClient } from '@/lib/supabase/portal'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getUnlockedVehicleIds } from '@/lib/portal-license'
 
 export interface OwnedVehicle {
   id: string
@@ -35,7 +36,9 @@ export async function getOwnedVehicles() {
     }
   }
 
-  return { user, admin, vehicles, customerIds }
+  const unlocked = await getUnlockedVehicleIds(admin, user.id, user.email)
+
+  return { user, admin, vehicles, customerIds, unlocked }
 }
 
 /** Vehicles received through a transfer, with the date they were received. */

@@ -36,11 +36,14 @@ export default async function HistorySearchPage({
   searchParams: Promise<{ q?: string; vehicle?: string }>
 }) {
   const { q = '', vehicle = '' } = await searchParams
-  const { user, admin, vehicles, customerIds } = await getOwnedVehicles()
+  const { user, admin, vehicles, customerIds, unlocked } = await getOwnedVehicles()
   const received = await getReceivedDates(admin, user.id)
 
   const selected = vehicles.some((v) => v.id === vehicle) ? vehicle : ''
-  const ids = selected ? [selected] : vehicles.map((v) => v.id)
+  const selectedLocked = !!selected && !unlocked.has(selected)
+  const lockedCount = vehicles.filter((v) => !unlocked.has(v.id)).length
+  // Locked vehicles keep their data but stay out of the history until unlocked
+  const ids = (selected ? [selected] : vehicles.map((v) => v.id)).filter((id) => unlocked.has(id))
   const entries: Entry[] = []
 
   if (ids.length > 0) {
@@ -154,13 +157,28 @@ export default async function HistorySearchPage({
           <select name="vehicle" defaultValue={selected} aria-label="Vehículo" className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm bg-white">
             <option value="">Todos mis vehículos</option>
             {vehicles.map((v) => (
-              <option key={v.id} value={v.id}>{v.plate?.toUpperCase()} · {v.brand} {v.model}</option>
+              <option key={v.id} value={v.id}>{unlocked.has(v.id) ? '' : '🔒 '}{v.plate?.toUpperCase()} · {v.brand} {v.model}</option>
             ))}
           </select>
         )}
       </form>
 
-      {vehicles.length > 0 && (
+      {lockedCount > 0 && (
+        <Link
+          href="/portal/license"
+          className="flex items-center gap-2 px-4 py-3 mb-4 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-800"
+        >
+          <span>🔒</span>
+          <span className="flex-1">
+            {selectedLocked
+              ? 'Este vehículo tiene el historial bloqueado.'
+              : `${lockedCount} ${lockedCount === 1 ? 'vehículo tiene' : 'vehículos tienen'} el historial bloqueado.`}
+          </span>
+          <span className="font-semibold">Ver licencia →</span>
+        </Link>
+      )}
+
+      {vehicles.length > 0 && !selectedLocked && (
         <Link
           href={`/portal/history/new${selected ? `?vehicle=${selected}` : ''}`}
           className="block text-center py-2.5 mb-5 rounded-xl border-2 border-dashed border-gray-300 text-sm font-semibold text-gray-700 hover:border-orange-300"

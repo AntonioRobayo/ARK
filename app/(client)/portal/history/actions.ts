@@ -18,10 +18,11 @@ export async function saveServiceRecord(
   _prev: RecordFormState,
   formData: FormData
 ): Promise<RecordFormState> {
-  const { user, admin, vehicles } = await getOwnedVehicles()
+  const { user, admin, vehicles, unlocked } = await getOwnedVehicles()
 
   const vehicleId = text(formData.get('vehicle_id'))
   if (!vehicles.some((v) => v.id === vehicleId)) return { error: 'Selecciona uno de tus vehículos.' }
+  if (!unlocked.has(vehicleId)) return { error: 'Este vehículo tiene el historial bloqueado. Desbloquéalo para registrar mantenimientos.' }
 
   const performedAt = text(formData.get('performed_at'))
   const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10)

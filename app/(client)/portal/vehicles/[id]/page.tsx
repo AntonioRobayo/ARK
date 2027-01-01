@@ -7,6 +7,14 @@ import type { WorkOrderStatus } from '@/types/database'
 import { recordCustomerMileage, updateVehicleDocDates } from './actions'
 import { AdBanner } from '@/components/ad-banner'
 import { TransferSection } from '../../transfers/TransferSection'
+import { getUnlockedVehicleIds } from '@/lib/portal-license'
+
+// A locked vehicle still shows its open orders: approvals never depend on the license
+const OPEN_STATUSES: string[] = [
+  'received', 'in_diagnosis', 'quotation_sent', 'awaiting_authorization',
+  'authorized', 'in_execution', 'blocked_parts', 'blocked_technician',
+  'blocked_customer', 'quality_control', 'ready_for_delivery', 'delivered_with_balance',
+]
 
 interface WorkOrderRow {
   id: string
@@ -108,7 +116,11 @@ export default async function VehicleHistoryPage({
     .eq('vehicle_id', id)
     .order('created_at', { ascending: false })
 
-  const orders = (workOrders ?? []) as unknown as WorkOrderRow[]
+  const unlocked = await getUnlockedVehicleIds(adminClient, user.id, user.email)
+  const locked = !unlocked.has(id)
+
+  const allOrders = (workOrders ?? []) as unknown as WorkOrderRow[]
+  const orders = locked ? allOrders.filter((o) => OPEN_STATUSES.includes(o.status)) : allOrders
 
   const soatAlert = getDocAlert(vRow.soat_expiry_date)
   const tecnoAlert = getDocAlert(vRow.tecnomecanica_expiry_date)
@@ -154,6 +166,20 @@ export default async function VehicleHistoryPage({
 
       </div>
 
+      {locked ? (
+        <Link
+          href="/portal/license"
+          className="block rounded-2xl border border-amber-200 bg-amber-50 p-5 mb-5"
+        >
+          <p className="font-bold text-amber-900 text-base">🔒 Vehículo adicional sin licencia</p>
+          <p className="text-sm text-amber-800 mt-1">
+            Mientras esté bloqueado no verás su historial, vencimientos ni kilometraje, ni recibirás avisos de SOAT y tecnomecánica.
+            Sus órdenes en el taller y las aprobaciones siguen funcionando con normalidad.
+          </p>
+          <p className="text-sm font-semibold text-amber-900 mt-3">Ver mi licencia →</p>
+        </Link>
+      ) : (
+      <>
       {/* SOAT / Tecnomecánica, editable by the owner */}
       <div className="rounded-2xl border border-gray-200 bg-white p-5 mb-5">
         <h2 className="font-bold text-gray-900 text-base">Vencimientos</h2>
@@ -290,14 +316,16 @@ export default async function VehicleHistoryPage({
           + Registrar mantenimiento
         </Link>
       </div>
+      </>
+      )}
 
       {/* Work orders */}
 
-      <h2 className="font-bold text-gray-900 text-lg mb-4">Historial técnico</h2>
+      <h2 className="font-bold text-gray-900 text-lg mb-4">{locked ? 'Órdenes en curso' : 'Historial técnico'}</h2>
 
       {orders.length === 0 ? (
         <div className="rounded-2xl border border-gray-100 bg-gray-50 p-8 text-center">
-          <p className="text-gray-500 text-sm">No hay órdenes de trabajo registradas aún.</p>
+          <p className="text-gray-500 text-sm">{locked ? 'No hay órdenes en curso para este vehículo.' : 'No hay órdenes de trabajo registradas aún.'}</p>
         </div>
       ) : (
         <div className="relative">

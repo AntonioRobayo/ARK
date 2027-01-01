@@ -3,6 +3,7 @@
 import { createPortalClient } from '@/lib/supabase/portal'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendSoatAlertEmail, sendTecnoAlertEmail } from '@/lib/email'
+import { getUnlockedVehicleIds } from '@/lib/portal-license'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 
@@ -39,6 +40,7 @@ export async function updateVehicleDocDates(vehicleId: string, formData: FormDat
     .maybeSingle()
 
   if (!vcLink) return
+  if (!(await getUnlockedVehicleIds(adminClient, user.id, user.email)).has(vehicleId)) return
 
   const { data: before } = await adminClient
     .from('vehicle')
@@ -117,6 +119,7 @@ export async function recordCustomerMileage(vehicleId: string, formData: FormDat
     .maybeSingle()
 
   if (!vcLink) return
+  if (!(await getUnlockedVehicleIds(adminClient, user.id, user.email)).has(vehicleId)) return
 
   // Must be greater than the vehicle's current mileage
   const { data: vehicle } = await adminClient
