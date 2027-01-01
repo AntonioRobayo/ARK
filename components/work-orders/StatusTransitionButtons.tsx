@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useState, useOptimistic, useTransition } from 'react'
 import Link from 'next/link'
 import { changeStatus } from '@/app/(dashboard)/work-orders/[id]/actions'
 import { startPhaseWorkSession } from '@/app/(dashboard)/taller/work-session-actions'
@@ -78,6 +78,7 @@ interface Props {
 
 export function StatusTransitionButtons({ otId, currentStatus, transitions, diagnosisStep }: Props) {
   const [stepError, setStepError] = useState<string | null>(null)
+  const [started, setStarted] = useOptimistic(false)
   const [showBlocked, setShowBlocked] = useState(false)
   const [expanded, setExpanded] = useState<WorkOrderStatus | null>(null)
   const [isPending, startTransition] = useTransition()
@@ -172,20 +173,21 @@ export function StatusTransitionButtons({ otId, currentStatus, transitions, diag
               Asigna un técnico de diagnóstico en la ruta por áreas
             </p>
           )}
-          {diagnosisStep.kind === 'start' && (
+          {diagnosisStep.kind === 'start' && !started && (
             <button
               type="button"
               disabled={isPending}
               onClick={() => startTransition(async () => {
+                setStarted(true)
                 const result = await startPhaseWorkSession(diagnosisStep.phaseId)
                 setStepError(result?.error ? 'No se pudo iniciar el diagnóstico.' : null)
               })}
               className={PRIMARY_CLASS}
             >
-              {isPending ? 'Procesando…' : '▶ Iniciar diagnóstico'}
+              ▶ Iniciar diagnóstico
             </button>
           )}
-          {diagnosisStep.kind === 'running' && (
+          {(diagnosisStep.kind === 'running' || started) && (
             <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg py-2.5 px-4 text-center">
               Diagnóstico en curso. Al terminar, completa la fase Diagnóstico.
             </p>

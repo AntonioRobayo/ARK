@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useOptimistic, useTransition } from 'react'
+import { useRef, useState, useOptimistic, useTransition } from 'react'
 import {
   addAreaPhase,
   removeAreaPhase,
@@ -65,6 +65,27 @@ export function AreaRouteSection({ otId, otNumber, phases, areas, users, activeS
       state.map(p => p.id === phaseId ? { ...p, status } : p),
   )
 
+  // Timer buttons switch on click; React restores the server value if the action fails
+  const [runningByArea, setRunning] = useOptimistic(
+    activeSessionByArea,
+    (state, { areaId, running }: { areaId: string; running: boolean }) => {
+      const next = { ...state }
+      if (running) next[areaId] = { assignmentId: '', sessionId: '' }
+      else delete next[areaId]
+      return next
+    },
+  )
+  const [timerError, setTimerError] = useState<string | null>(null)
+
+  function toggleTimer(areaId: string, running: boolean, action: () => Promise<{ error?: string } | void>) {
+    setTimerError(null)
+    startTransition(async () => {
+      setRunning({ areaId, running })
+      const result = await action()
+      if (result?.error) setTimerError('No se pudo actualizar el temporizador.')
+    })
+  }
+
   const usedAreaIds = new Set(optimisticPhases.map(p => p.area_id))
   const availableAreas = areas.filter(a => !usedAreaIds.has(a.id))
 
@@ -81,6 +102,8 @@ export function AreaRouteSection({ otId, otNumber, phases, areas, users, activeS
         <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Ruta por áreas</p>
         <span className="text-xs text-gray-400">{phases.length} fase{phases.length !== 1 ? 's' : ''}</span>
       </div>
+
+      {timerError && <p className="mb-2 text-xs text-red-600">{timerError}</p>}
 
       {/* Lista de fases */}
       {phases.length > 0 ? (
@@ -192,24 +215,24 @@ export function AreaRouteSection({ otId, otNumber, phases, areas, users, activeS
                             Completar
                           </button>
                         </form>
-                        {!activeSessionByArea[phase.area_id] && phase.assigned_to_id && (
+                        {!runningByArea[phase.area_id] && phase.assigned_to_id && (
                           <button
                             type="button"
                             disabled={isPending}
-                            onClick={() => startTransition(async () => { await startPhaseWorkSession(phase.id) })}
+                            onClick={() => toggleTimer(phase.area_id, true, () => startPhaseWorkSession(phase.id))}
                             className="text-xs px-2.5 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg font-medium transition-colors"
                           >
                             ▶ Iniciar
                           </button>
                         )}
-                        {activeSessionByArea[phase.area_id] && (
+                        {runningByArea[phase.area_id] && (
                           <button
                             type="button"
                             disabled={isPending}
                             onClick={() => {
                               const session = activeSessionByArea[phase.area_id]
                               if (!session) return
-                              startTransition(async () => { await pauseWorkSession(session.sessionId) })
+                              toggleTimer(phase.area_id, false, () => pauseWorkSession(session.sessionId))
                             }}
                             className="text-xs px-2.5 py-1 border border-amber-200 text-amber-600 hover:bg-amber-50 disabled:opacity-60 rounded-lg transition-colors"
                           >
@@ -222,7 +245,7 @@ export function AreaRouteSection({ otId, otNumber, phases, areas, users, activeS
                       <span className="text-xs text-gray-300">
                         {phase.status === 'completed'
                           ? 'Completado'
-                          : phase.status === 'in_progress' && activeSessionByArea[phase.area_id]
+                          : phase.status === 'in_progress' && runningByArea[phase.area_id]
                             ? 'Iniciado'
                             : 'Disponible desde'}{' '}
                         {new Date(phase.completed_at ?? phase.started_at!).toLocaleDateString('es-CO', {

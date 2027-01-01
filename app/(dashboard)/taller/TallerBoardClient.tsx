@@ -1,6 +1,6 @@
 'use client'
 
-import { useTransition, useState, useEffect } from 'react'
+import { useTransition, useState, useEffect, useOptimistic } from 'react'
 import Link from 'next/link'
 import { updatePhaseStatus } from '../work-orders/[id]/area-route-actions'
 import { startPhaseWorkSession, pauseWorkSession } from './work-session-actions'
@@ -169,14 +169,15 @@ function TechnicianSessionRow({
 }) {
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
-  const [didStart, setDidStart] = useState(false)
+  // Start time of the running session, updated on click before the server answers
+  const [runningSince, setRunningSince] = useOptimistic(openSession?.started_at ?? null)
 
   function handleStart() {
     setError(null)
     startTransition(async () => {
+      setRunningSince(new Date().toISOString())
       const result = await startPhaseWorkSession(phaseId)
       if (result?.error) setError(getErrorMsg(result.error))
-      else { setDidStart(true); setTimeout(() => setDidStart(false), 2000) }
     })
   }
 
@@ -184,6 +185,7 @@ function TechnicianSessionRow({
     if (!openSession) return
     setError(null)
     startTransition(async () => {
+      setRunningSince(null)
       const result = await pauseWorkSession(openSession.id)
       if (result?.error) setError(getErrorMsg(result.error))
     })
@@ -208,29 +210,28 @@ function TechnicianSessionRow({
       </div>
 
       <div className="flex items-center gap-2 flex-wrap">
-        {openSession
-          ? <LiveTimer startedAt={openSession.started_at} />
+        {runningSince
+          ? <LiveTimer startedAt={runningSince} />
           : <span className="text-xs text-gray-400">Sin sesión activa</span>
         }
 
         {canControl && !isBlocked && (
           <div className="ml-auto shrink-0">
-            {openSession ? (
+            {runningSince ? (
               <button
                 disabled={isPending}
                 onClick={handlePause}
                 className="inline-flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 min-w-[90px] justify-center bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white rounded-lg transition-colors active:scale-95"
               >
-                {isPending ? 'Pausando...' : '⏸ Pausar'}
+                ⏸ Pausar
               </button>
             ) : (
               <button
                 disabled={isPending}
                 onClick={handleStart}
-                className={`inline-flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 min-w-[90px] justify-center rounded-lg transition-colors active:scale-95 disabled:opacity-50
-                  ${didStart ? 'bg-emerald-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white'}`}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 min-w-[90px] justify-center rounded-lg transition-colors active:scale-95 disabled:opacity-50 bg-emerald-600 hover:bg-emerald-700 text-white"
               >
-                {isPending ? 'Iniciando...' : didStart ? '✓ Iniciado' : '▶ Iniciar'}
+                ▶ Iniciar
               </button>
             )}
           </div>
