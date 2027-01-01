@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { STATUS_LABEL, STATUS_COLOR, formatOtNumber } from '@/lib/work-order-utils'
 import type { WorkOrderStatus } from '@/types/database'
 import { recordCustomerMileage, updateVehicleDocDates } from './actions'
+import { AdBanner } from '@/components/ad-banner'
 
 interface WorkOrderRow {
   id: string
@@ -281,6 +282,8 @@ export default async function VehicleHistoryPage({
       </div>
 
       {/* Work orders */}
+      <AdBanner placementSlug="client_portal_vehicle" />
+
       <h2 className="font-bold text-gray-900 text-lg mb-4">Historial técnico</h2>
 
       {orders.length === 0 ? (

@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import type { WorkOrderStatus } from '@/types/database'
+import { AdBanner } from '@/components/ad-banner'
 
 const ACTIVE_STATUSES: WorkOrderStatus[] = [
   'received', 'in_diagnosis', 'quotation_sent', 'awaiting_authorization',
@@ -276,6 +277,7 @@ export default async function PortalHomePage() {
           })}
         </div>
       )}
+      <AdBanner placementSlug="client_portal_home" />
     </div>
   )
 }
