@@ -17,7 +17,7 @@
     "@upstash/redis": "^1.41.1",
     "@vercel/otel": "^2.3.0",
     "mercadopago": "^3.7.0",
-    "next": "16.3.8",
+    "next": "16.5.3",
     "next-intl": "^4.14.9",
     "nodemailer": "^10.0.14",
     "react": "19.2.8",
@@ -31,7 +31,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.3.8",
+    "eslint-config-next": "16.5.3",
     "tailwindcss": "^4",
     "typescript": "^5"
   }
