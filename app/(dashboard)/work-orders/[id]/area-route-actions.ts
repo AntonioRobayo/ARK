@@ -224,17 +224,17 @@ export async function updatePhaseStatus(formData: FormData) {
           const durationMinutes = Math.round(
             (new Date(now).getTime() - new Date(openSession.started_at).getTime()) / 60000
           )
-          await Promise.all([
-            admin.from('ot_work_session').update({
-              ended_at: now,
-              duration_minutes: durationMinutes,
-            }).eq('id', openSession.id),
-            admin.from('ot_assignment').update({
-              status: 'done',
-              completed_at: now,
-            }).eq('id', assignment.id),
-          ])
+          await admin.from('ot_work_session').update({
+            ended_at: now,
+            duration_minutes: durationMinutes,
+          }).eq('id', openSession.id)
         }
+
+        // Also applies to paused work, which has no open session
+        await admin.from('ot_assignment').update({
+          status: 'done',
+          finished_at: now,
+        }).eq('id', assignment.id)
       }
     }
 
@@ -263,7 +263,22 @@ export async function updatePhaseStatus(formData: FormData) {
         }).eq('id', nextPhase.id)
 
         if (nextArea?.is_system && nextArea.name.toLowerCase().includes('diagno')) {
-          await admin.from('work_order').update({ status: 'in_diagnosis' }).eq('id', workOrderId)
+          const { data: order } = await admin
+            .from('work_order')
+            .select('status')
+            .eq('id', workOrderId)
+            .single()
+
+          if (order && order.status !== 'in_diagnosis') {
+            await admin.from('work_order').update({ status: 'in_diagnosis' }).eq('id', workOrderId)
+            await admin.from('work_order_status_log').insert({
+              work_order_id: workOrderId,
+              from_status:   order.status,
+              to_status:     'in_diagnosis',
+              changed_by:    user.id,
+              reason:        'Fase anterior completada',
+            })
+          }
         }
       }
     }
