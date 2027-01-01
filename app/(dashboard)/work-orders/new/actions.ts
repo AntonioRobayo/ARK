@@ -240,15 +240,18 @@ export async function createWorkOrder(formData: FormData) {
     }
   }
 
-  // Diagnóstico: fase pendiente, sin técnico asignado aún (lo asigna el líder de taller)
+  // Diagnóstico: queda pendiente (sin timer), con el técnico elegido en recepción si lo hay
   if (diagnosisArea) {
     await adminClient.from('work_order_area_phase').insert({
-      tenant_id:     profile.tenant_id,
-      work_order_id: ot.id,
-      area_id:       diagnosisArea.id,
-      phase_order:   1,
-      status:        'pending',
-      created_by:    user.id,
+      tenant_id:      profile.tenant_id,
+      work_order_id:  ot.id,
+      area_id:        diagnosisArea.id,
+      phase_order:    1,
+      status:         'pending',
+      assigned_to_id: technicianId || null,
+      assigned_by_id: technicianId ? user.id : null,
+      assigned_at:    technicianId ? now : null,
+      created_by:     user.id,
     })
   }
 

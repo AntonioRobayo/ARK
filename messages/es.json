@@ -109,7 +109,7 @@
       "priority": "Prioridad",
       "fuel": "Nivel de combustible",
       "battery": "Batería (0–10)",
-      "technician": "Técnico asignado",
+      "technician": "Técnico de diagnóstico",
       "estimatedDelivery": "Entrega estimada",
       "observations": "Observaciones de recepción",
       "observationsPlaceholder": "Rayones, daños previos, solicitud del cliente...",

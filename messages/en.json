@@ -109,7 +109,7 @@
       "priority": "Priority",
       "fuel": "Fuel level",
       "battery": "Battery (0–10)",
-      "technician": "Assigned technician",
+      "technician": "Diagnosis technician",
       "estimatedDelivery": "Estimated delivery",
       "observations": "Reception observations",
       "observationsPlaceholder": "Scratches, previous damage, customer request...",
