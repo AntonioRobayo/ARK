@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getTranslations } from 'next-intl/server'
 import Link from 'next/link'
+import { checkPermission } from '@/lib/permissions'
 
 const CURRENCY_SYMBOL: Record<string, string> = { COP: '$', USD: '$', EUR: '€', BRL: 'R$' }
 
@@ -29,6 +30,8 @@ export default async function InventoryPage({
     .single()
 
   const tenantId = profile!.tenant_id
+  // Sin este permiso el inventario es solo de consulta (p. ej. mecánico)
+  const canManage = await checkPermission('inventory.receive')
 
   // Build items query before Promise.all so it can run in parallel
   // inventory_stock embedded via PostgREST join — avoids full-table stock scan
@@ -70,20 +73,22 @@ export default async function InventoryPage({
           <h1 className="text-2xl font-bold text-gray-900">{t('title')}</h1>
           {items && <p className="text-sm text-gray-400 mt-0.5">{t('count', { n: items.length })}</p>}
         </div>
-        <div className="flex items-center gap-2">
-          <Link
-            href="/inventory/import"
-            className="border border-gray-200 hover:bg-gray-50 text-gray-600 text-sm font-medium px-4 py-2 rounded-lg transition-colors"
-          >
-            Importar Excel
-          </Link>
-          <Link
-            href="/inventory/new"
-            className="bg-[#FF7316] hover:bg-[#EA580C] text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
-          >
-            {t('newBtn')}
-          </Link>
-        </div>
+        {canManage && (
+          <div className="flex items-center gap-2">
+            <Link
+              href="/inventory/import"
+              className="border border-gray-200 hover:bg-gray-50 text-gray-600 text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+            >
+              Importar Excel
+            </Link>
+            <Link
+              href="/inventory/new"
+              className="bg-[#FF7316] hover:bg-[#EA580C] text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+            >
+              {t('newBtn')}
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* Import success banner */}
@@ -122,7 +127,7 @@ export default async function InventoryPage({
         <div className="text-center py-16 text-gray-400">
           <p className="text-4xl mb-3">📦</p>
           <p className="font-medium">{q ? t('noResults', { q }) : t('empty')}</p>
-          {!q && (
+          {!q && canManage && (
             <Link href="/inventory/new" className="inline-block mt-3 text-sm text-slate-600 hover:underline">
               {t('createFirst')}
             </Link>
@@ -137,7 +142,7 @@ export default async function InventoryPage({
                 <th className="text-left px-4 py-3 font-medium text-gray-500 hidden md:table-cell">{t('table.code')}</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-500 hidden sm:table-cell">{t('table.type')}</th>
                 <th className="text-right px-4 py-3 font-medium text-gray-500">{t('table.salePrice')}</th>
-                <th className="text-right px-4 py-3 font-medium text-gray-500 hidden md:table-cell">{t('table.cost')}</th>
+                {canManage && <th className="text-right px-4 py-3 font-medium text-gray-500 hidden md:table-cell">{t('table.cost')}</th>}
                 <th className="text-center px-4 py-3 font-medium text-gray-500">{t('table.stock')}</th>
                 <th className="text-center px-4 py-3 font-medium text-gray-500 hidden sm:table-cell">{t('table.status')}</th>
               </tr>
@@ -165,9 +170,11 @@ export default async function InventoryPage({
                     <td className="px-4 py-3 text-right font-medium text-gray-800">
                       {formatPrice(item.sale_price, currency)}
                     </td>
-                    <td className="px-4 py-3 text-right text-gray-400 hidden md:table-cell">
-                      {formatPrice(item.cost_price, currency)}
-                    </td>
+                    {canManage && (
+                      <td className="px-4 py-3 text-right text-gray-400 hidden md:table-cell">
+                        {formatPrice(item.cost_price, currency)}
+                      </td>
+                    )}
                     <td className="px-4 py-3 text-center">
                       <span className={`inline-flex items-center gap-1 font-medium text-xs px-2 py-0.5 rounded-full ${
                         !item.is_active ? 'text-gray-400 bg-gray-50' :

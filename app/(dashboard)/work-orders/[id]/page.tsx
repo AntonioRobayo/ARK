@@ -2,6 +2,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
+import { checkPermission } from '@/lib/permissions'
 import {
   STATUS_LABEL, STATUS_COLOR, PRIORITY_LABEL, PRIORITY_COLOR, STATUS_TRANSITIONS,
 } from '@/lib/work-order-utils'
@@ -30,6 +31,8 @@ export default async function WorkOrderDetailPage({
   if (!user) redirect('/auth/login')
 
   const adminClient = createAdminClient()
+  // Sin acceso a Clientes/Vehículos/Agenda (p. ej. mecánico) no se muestran esos enlaces
+  const canSeeCustomers = await checkPermission('customers.view')
 
   const [
     { data: ot },
@@ -267,9 +270,11 @@ export default async function WorkOrderDetailPage({
                 {ot.vehicle?.color && <p>Color: {ot.vehicle.color}</p>}
                 {ot.reception_mileage && <p>Km recepción: {ot.reception_mileage.toLocaleString()}</p>}
               </div>
-              <Link href={`/vehicles/${ot.vehicle?.id}`} className="text-xs text-slate-500 hover:underline mt-2 inline-block">
-                {t('detail.viewHistory')}
-              </Link>
+              {canSeeCustomers && (
+                <Link href={`/vehicles/${ot.vehicle?.id}`} className="text-xs text-slate-500 hover:underline mt-2 inline-block">
+                  {t('detail.viewHistory')}
+                </Link>
+              )}
             </div>
 
             <div className="bg-white border border-gray-200 rounded-xl p-4">
@@ -277,9 +282,11 @@ export default async function WorkOrderDetailPage({
               <p className="font-semibold text-gray-900">{ot.customer?.first_name} {ot.customer?.last_name}</p>
               {ot.customer?.phone && <p className="text-sm text-gray-500 mt-0.5">{ot.customer.phone}</p>}
               {ot.customer?.email && <p className="text-xs text-gray-400">{ot.customer.email}</p>}
-              <Link href={`/customers/${ot.customer?.id}`} className="text-xs text-slate-500 hover:underline mt-2 inline-block">
-                {t('detail.viewProfile')}
-              </Link>
+              {canSeeCustomers && (
+                <Link href={`/customers/${ot.customer?.id}`} className="text-xs text-slate-500 hover:underline mt-2 inline-block">
+                  {t('detail.viewProfile')}
+                </Link>
+              )}
             </div>
           </div>
 
@@ -524,10 +531,12 @@ export default async function WorkOrderDetailPage({
                   <span>💳</span> {t('detail.registerPayment')}
                 </Link>
               )}
-              <Link href={`/appointments/new?customer_id=${ot.customer_id}&vehicle_id=${ot.vehicle_id}`}
-                className="flex items-center gap-2 text-sm text-gray-700 hover:text-slate-800 p-2 rounded-lg hover:bg-gray-50 transition-colors">
-                <span>📅</span> {t('detail.scheduleAppointment')}
-              </Link>
+              {canSeeCustomers && (
+                <Link href={`/appointments/new?customer_id=${ot.customer_id}&vehicle_id=${ot.vehicle_id}`}
+                  className="flex items-center gap-2 text-sm text-gray-700 hover:text-slate-800 p-2 rounded-lg hover:bg-gray-50 transition-colors">
+                  <span>📅</span> {t('detail.scheduleAppointment')}
+                </Link>
+              )}
             </div>
           </div>
 

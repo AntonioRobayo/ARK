@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getOrCreateDefaultLocation } from '../actions'
+import { assertPermission } from '@/lib/require-permission'
 
 export interface ImportRow {
   name: string
@@ -21,6 +22,7 @@ export interface ImportRow {
 }
 
 export async function bulkImportItems(formData: FormData) {
+  await assertPermission('inventory.receive')
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth/login')

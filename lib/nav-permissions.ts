@@ -11,7 +11,7 @@ export const NAV_REQUIRED_PERM: Record<string, PermissionCode | null> = {
   '/work-orders':  'ot.view',
   '/customers':    'customers.view',
   '/vehicles':     'customers.view',
-  '/appointments': 'ot.view',
+  '/appointments': 'customers.view',
   '/inventory':    'inventory.view',
   '/taller':       'ot.view',
   '/caja':         'billing.view',

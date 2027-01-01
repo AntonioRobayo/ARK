@@ -2,6 +2,7 @@ import { notFound, redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import InventoryDetailClient from './InventoryDetailClient'
+import { checkPermission } from '@/lib/permissions'
 
 export default async function InventoryItemPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -18,6 +19,7 @@ export default async function InventoryItemPage({ params }: { params: Promise<{ 
     .single()
 
   const tenantId = profile!.tenant_id
+  const canEdit = await checkPermission('inventory.receive')
 
   const [
     { data: item },
@@ -50,9 +52,11 @@ export default async function InventoryItemPage({ params }: { params: Promise<{ 
 
   return (
     <InventoryDetailClient
-      item={item}
+      // Solo consulta: no se envían costo ni movimientos al navegador
+      readOnly={!canEdit}
+      item={canEdit ? item : { ...item, cost_price: null }}
       stock={stock}
-      movements={movements ?? []}
+      movements={canEdit ? (movements ?? []) : []}
       compatibility={compatibility ?? []}
     />
   )

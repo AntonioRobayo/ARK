@@ -45,9 +45,10 @@ type Props = {
   stock: { quantity_on_hand: number; quantity_reserved: number; bin_location: string | null } | null
   movements: Array<{ id: string; type: string; quantity: number; reason: string | null; created_at: string }>
   compatibility: Array<{ id: string; brand: string; model: string | null; year_from: number | null; year_to: number | null; notes: string | null }>
+  readOnly?: boolean
 }
 
-export default function InventoryDetailClient({ item, stock, movements, compatibility }: Props) {
+export default function InventoryDetailClient({ item, stock, movements, compatibility, readOnly = false }: Props) {
   const onHand = stock?.quantity_on_hand ?? 0
   const reserved = stock?.quantity_reserved ?? 0
   const available = onHand - reserved
@@ -99,7 +100,31 @@ export default function InventoryDetailClient({ item, stock, movements, compatib
         )}
       </div>
 
+      {/* Solo consulta */}
+      {readOnly && (
+        <div className="bg-white border border-gray-200 rounded-xl p-5">
+          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4">Detalle</h2>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+            {[
+              ['Precio de venta', formatPrice(item.sale_price)],
+              ['Unidad', item.unit_of_measure ?? 'und'],
+              ['Código interno', item.internal_code],
+              ['SKU', item.sku],
+              ['Código de barras', item.barcode],
+              ['Stock mínimo', item.min_stock != null ? String(item.min_stock) : null],
+            ].map(([label, value]) => (
+              <div key={label as string}>
+                <dt className="text-xs text-gray-400">{label}</dt>
+                <dd className="text-gray-800 font-medium">{value || '—'}</dd>
+              </div>
+            ))}
+          </dl>
+          {item.description && <p className="text-sm text-gray-600 mt-4">{item.description}</p>}
+        </div>
+      )}
+
       {/* Edit form */}
+      {!readOnly && (
       <form action={updateItem} className="space-y-5">
         <input type="hidden" name="item_id" value={item.id} />
 
@@ -226,6 +251,7 @@ export default function InventoryDetailClient({ item, stock, movements, compatib
           Guardar cambios
         </button>
       </form>
+      )}
 
       {/* Compatibility */}
       <div className="bg-white border border-gray-200 rounded-xl p-5">
@@ -241,9 +267,11 @@ export default function InventoryDetailClient({ item, stock, movements, compatib
                   )}
                   {c.notes && <span className="text-gray-400 ml-2">— {c.notes}</span>}
                 </span>
-                <form action={removeCompatibility.bind(null, c.id, item.id)}>
-                  <button type="submit" className="text-xs text-red-400 hover:text-red-600">Eliminar</button>
-                </form>
+                {!readOnly && (
+                  <form action={removeCompatibility.bind(null, c.id, item.id)}>
+                    <button type="submit" className="text-xs text-red-400 hover:text-red-600">Eliminar</button>
+                  </form>
+                )}
               </li>
             ))}
           </ul>
@@ -251,6 +279,7 @@ export default function InventoryDetailClient({ item, stock, movements, compatib
           <p className="text-sm text-gray-400 mb-4">Sin compatibilidades registradas.</p>
         )}
 
+        {!readOnly && (
         <form action={addCompatibility} className="space-y-2">
           <input type="hidden" name="item_id" value={item.id} />
           <div className="grid grid-cols-2 gap-2">
@@ -264,6 +293,7 @@ export default function InventoryDetailClient({ item, stock, movements, compatib
             + Agregar compatibilidad
           </button>
         </form>
+        )}
       </div>
 
       {/* Movement history */}

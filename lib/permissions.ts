@@ -113,7 +113,7 @@ export const ROLE_PERM_CODES: Record<string, PermissionCode[]> = {
   admin:          ALL_PERM_CODES,
   shop_manager:   ALL_PERM_CODES.filter(c => c !== 'users.manage_roles' && c !== 'config.manage'),
   technical_lead: ['ot.view','ot.create','ot.edit','ot.change_status','ot.cancel','inventory.view','customers.view'],
-  mechanic:       ['ot.view','ot.create','ot.edit','ot.change_status','inventory.view','customers.view'],
+  mechanic:       ['ot.view','ot.create','ot.edit','ot.change_status','inventory.view'],
   receptionist:   ['ot.view','ot.create','ot.edit','ot.change_status','customers.view','customers.create','customers.edit','billing.view','billing.receive_payment'],
   parts_manager:  ['inventory.view','inventory.view_costs','inventory.receive','inventory.approve_purchases','inventory.adjust','inventory.transfer','inventory.manage_suppliers','inventory.release_reservations','inventory.dispatch','ot.view','ot.change_status','customers.view'],
   bodega:         ['inventory.view','inventory.dispatch','inventory.receive','ot.view','customers.view'],
