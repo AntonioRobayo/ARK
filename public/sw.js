@@ -1,7 +1,9 @@
-const CACHE = 'ark-v1'
+// Service worker de ARK.
+// Solo cachea recursos estáticos públicos (iconos, logos, assets de Next).
+// NO cachea páginas ni /api: contienen datos del taller y una sesión cerrada
+// no debe poder ver pantallas guardadas por la sesión anterior.
+const CACHE = 'ark-v2'
 const STATIC = [
-  '/',
-  '/dashboard',
   '/logo-ark.png',
   '/logo-ark-slogan.png',
   '/icon-192.png',
@@ -22,22 +24,28 @@ self.addEventListener('activate', e => {
   )
 })
 
+function isCacheableAsset(url) {
+  if (url.pathname.startsWith('/_next/static/')) return true
+  return STATIC.includes(url.pathname)
+}
+
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return
   const url = new URL(e.request.url)
-  // Only cache same-origin requests
   if (url.origin !== location.origin) return
+  // Páginas, /api y todo lo demás va directo a la red, sin intervenir.
+  if (!isCacheableAsset(url)) return
 
   e.respondWith(
     caches.match(e.request).then(cached => {
-      const network = fetch(e.request).then(res => {
+      if (cached) return cached
+      return fetch(e.request).then(res => {
         if (res.ok) {
           const clone = res.clone()
-          caches.open(CACHE).then(c => c.put(e.request, clone))
+          caches.open(CACHE).then(c => c.put(e.request, clone)).catch(() => {})
         }
         return res
       })
-      return cached || network
-    })
+    }).catch(() => Response.error())
   )
 })
