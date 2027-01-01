@@ -50,7 +50,10 @@ export async function updateAppointmentStatus(formData: FormData) {
   const id = formData.get('id') as string
   const status = formData.get('status') as string
 
-  await adminClient.from('appointment').update({ status }).eq('id', id)
+  const { data: profile } = await adminClient.from('user_profile').select('tenant_id').eq('id', user.id).single()
+  if (!profile?.tenant_id) return
+
+  await adminClient.from('appointment').update({ status }).eq('id', id).eq('tenant_id', profile.tenant_id)
   revalidatePath('/appointments')
 }
 

@@ -205,8 +205,8 @@ export async function adjustStock(formData: FormData) {
 }
 
 export async function toggleItemActive(itemId: string, isActive: boolean) {
-  const { admin } = await getTenantAndBranch()
-  await admin.from('inventory_item').update({ is_active: !isActive }).eq('id', itemId)
+  const { admin, tenantId } = await getTenantAndBranch()
+  await admin.from('inventory_item').update({ is_active: !isActive }).eq('id', itemId).eq('tenant_id', tenantId)
   revalidatePath(`/inventory/${itemId}`)
   revalidatePath('/inventory')
 }

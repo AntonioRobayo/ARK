@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
+import { getActorTenant, isUuid } from '@/lib/tenant-guard'
 
 export async function upsertPaymentMethod(formData: FormData) {
   const supabase = await createClient()
@@ -24,7 +25,9 @@ export async function upsertPaymentMethod(formData: FormData) {
   }
 
   if (id) {
-    await adminClient.from('payment_method').update(data).eq('id', id)
+    // Solo filas del propio taller: sin este filtro se podia reasignar una fila ajena a este taller
+    if (!isUuid(id)) return
+    await adminClient.from('payment_method').update(data).eq('id', id).eq('tenant_id', profile.tenant_id)
   } else {
     await adminClient.from('payment_method').insert(data)
   }
@@ -33,13 +36,13 @@ export async function upsertPaymentMethod(formData: FormData) {
 }
 
 export async function togglePaymentMethod(formData: FormData) {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/auth/login')
+  const actor = await getActorTenant()
+  if (!actor) return
 
   const adminClient = createAdminClient()
   const id = formData.get('id') as string
+  if (!isUuid(id)) return
   const current = formData.get('is_active') === 'true'
-  await adminClient.from('payment_method').update({ is_active: !current }).eq('id', id)
+  await adminClient.from('payment_method').update({ is_active: !current }).eq('id', id).eq('tenant_id', actor.tenantId)
   revalidatePath('/settings/payment-methods')
 }

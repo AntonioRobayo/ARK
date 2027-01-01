@@ -24,6 +24,12 @@ export async function createVehicle(formData: FormData) {
   const customerId = (formData.get('customer_id') as string) ||
                      (formData.get('customer_id_manual') as string) || null
 
+  // El cliente debe ser de este taller (si no, se vincularia un vehiculo a un cliente ajeno)
+  if (customerId) {
+    const { data: ownCustomer } = await adminClient.from('customer').select('id').eq('id', customerId).eq('tenant_id', profile.tenant_id).maybeSingle()
+    if (!ownCustomer) redirect('/vehicles/new?error=' + encodeURIComponent('Cliente no encontrado'))
+  }
+
   const plate        = (formData.get('plate') as string)?.trim().toUpperCase() || null
   const year         = formData.get('year') ? Number(formData.get('year')) : null
   const cc           = formData.get('engine_cc') ? Number(formData.get('engine_cc')) : null

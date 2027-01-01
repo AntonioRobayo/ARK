@@ -7,6 +7,7 @@ import { revalidatePath } from 'next/cache'
 import { STATUS_TRANSITIONS } from '@/lib/work-order-utils'
 import type { WorkOrderStatus } from '@/types/database'
 import { getSiteUrl } from '@/lib/siteUrl'
+import { getActorTenant, isUuid } from '@/lib/tenant-guard'
 
 export async function changeStatus(formData: FormData) {
   const supabase = await createClient()
@@ -18,11 +19,15 @@ export async function changeStatus(formData: FormData) {
   const toStatus = formData.get('to_status') as WorkOrderStatus
   const reason  = (formData.get('reason') as string) || null
 
-  // Verificar que la transición es válida
+  const actor = await getActorTenant()
+  if (!actor) redirect('/dashboard')
+
+  // Verificar que la orden es del taller del usuario y que la transición es válida
   const { data: ot } = await adminClient
     .from('work_order')
     .select('status')
     .eq('id', otId)
+    .eq('tenant_id', actor.tenantId)
     .single()
 
   if (!ot) redirect('/work-orders')
@@ -317,13 +322,20 @@ export async function addCustomerPart(formData: FormData) {
 
   const admin = createAdminClient()
   const otId       = formData.get('ot_id') as string
-  const tenantId   = formData.get('tenant_id') as string
   const description = (formData.get('description') as string)?.trim()
   const quantity    = parseInt(formData.get('quantity') as string) || 1
   const condition   = (formData.get('condition') as string) || 'new'
   const notes       = (formData.get('notes') as string)?.trim() || null
 
-  if (!description || !otId || !tenantId) redirect(`/work-orders/${otId ?? ''}?error=part_empty`)
+  if (!description || !otId) redirect(`/work-orders/${otId ?? ''}?error=part_empty`)
+
+  const actor = await getActorTenant()
+  if (!actor) redirect('/dashboard')
+  const tenantId = actor.tenantId
+  const { data: ownedOt } = isUuid(otId)
+    ? await admin.from('work_order').select('id').eq('id', otId).eq('tenant_id', tenantId).maybeSingle()
+    : { data: null }
+  if (!ownedOt) redirect('/work-orders')
 
   await admin.from('work_order_customer_part').insert({
     work_order_id: otId,
@@ -360,7 +372,9 @@ export async function addFinding(formData: FormData) {
 
   if (!description || !otId) redirect(`/work-orders/${otId}?error=finding_empty`)
 
-  const { data: ot } = await admin.from('work_order').select('tenant_id').eq('id', otId).single()
+  const actor = await getActorTenant()
+  if (!actor) redirect('/dashboard')
+  const { data: ot } = await admin.from('work_order').select('tenant_id').eq('id', otId).eq('tenant_id', actor.tenantId).single()
   if (!ot) redirect('/work-orders')
 
   await admin.from('work_order_finding').insert({
@@ -390,11 +404,14 @@ export async function deleteFinding(formData: FormData) {
   const findingId = formData.get('finding_id') as string
   const otId      = formData.get('ot_id') as string
 
-  // Only allow deleting pending findings
-  const { data: finding } = await admin.from('work_order_finding').select('status').eq('id', findingId).single()
+  const actor = await getActorTenant()
+  if (!actor) redirect('/dashboard')
+
+  // Only allow deleting pending findings of this tenant
+  const { data: finding } = await admin.from('work_order_finding').select('status').eq('id', findingId).eq('tenant_id', actor.tenantId).single()
   if (!finding || finding.status !== 'pending') redirect(`/work-orders/${otId}?error=finding_locked`)
 
-  await admin.from('work_order_finding').delete().eq('id', findingId)
+  await admin.from('work_order_finding').delete().eq('id', findingId).eq('tenant_id', actor.tenantId)
   revalidatePath(`/work-orders/${otId}`)
 }
 
@@ -411,10 +428,13 @@ export async function updateFinding(formData: FormData) {
 
   if (!description) redirect(`/work-orders/${otId}?error=finding_empty`)
 
-  const { data: finding } = await admin.from('work_order_finding').select('status').eq('id', findingId).single()
+  const actor = await getActorTenant()
+  if (!actor) redirect('/dashboard')
+
+  const { data: finding } = await admin.from('work_order_finding').select('status').eq('id', findingId).eq('tenant_id', actor.tenantId).single()
   if (!finding || finding.status !== 'pending') redirect(`/work-orders/${otId}?error=finding_locked`)
 
-  await admin.from('work_order_finding').update({ description, severity }).eq('id', findingId)
+  await admin.from('work_order_finding').update({ description, severity }).eq('id', findingId).eq('tenant_id', actor.tenantId)
   revalidatePath(`/work-orders/${otId}`)
 }
 
@@ -426,6 +446,9 @@ export async function notifyReception(formData: FormData) {
   const otId = formData.get('ot_id') as string
   const admin = createAdminClient()
 
+  const actor = await getActorTenant()
+  if (!actor) redirect('/dashboard')
+
   const { data: ot } = await admin
     .from('work_order')
     .select(`
@@ -435,6 +458,7 @@ export async function notifyReception(formData: FormData) {
       technician:technician_id(first_name, last_name)
     `)
     .eq('id', otId)
+    .eq('tenant_id', actor.tenantId)
     .single()
 
   if (!ot) redirect('/work-orders')
@@ -498,10 +522,14 @@ export async function notifyCustomerFindings(formData: FormData) {
   const otId = formData.get('ot_id') as string
   const admin = createAdminClient()
 
+  const actor = await getActorTenant()
+  if (!actor) redirect('/dashboard')
+
   const { data: ot } = await admin
     .from('work_order')
     .select('tenant_id, number, customer:customer_id(first_name, last_name, email), vehicle:vehicle_id(plate)')
     .eq('id', otId)
+    .eq('tenant_id', actor.tenantId)
     .single()
 
   if (!ot) redirect('/work-orders')

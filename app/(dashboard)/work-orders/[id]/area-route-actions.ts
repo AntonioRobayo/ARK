@@ -22,6 +22,9 @@ export async function addAreaPhase(formData: FormData) {
   const areaId = formData.get('area_id') as string
   if (!workOrderId || !areaId) return
 
+  const { data: ownedOt } = await admin.from('work_order').select('id').eq('id', workOrderId).eq('tenant_id', tenantId).maybeSingle()
+  if (!ownedOt) return
+
   // next phase_order = max + 1
   const { data: existing } = await admin
     .from('work_order_area_phase')
@@ -45,12 +48,12 @@ export async function addAreaPhase(formData: FormData) {
 }
 
 export async function removeAreaPhase(formData: FormData) {
-  const { admin } = await getActorContext()
+  const { admin, tenantId } = await getActorContext()
   const phaseId = formData.get('phase_id') as string
   const workOrderId = formData.get('work_order_id') as string
   if (!phaseId || !workOrderId) return
 
-  await admin.from('work_order_area_phase').delete().eq('id', phaseId)
+  await admin.from('work_order_area_phase').delete().eq('id', phaseId).eq('tenant_id', tenantId)
 
   revalidatePath(`/work-orders/${workOrderId}`)
 }

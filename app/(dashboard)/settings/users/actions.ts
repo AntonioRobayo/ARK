@@ -7,6 +7,9 @@ import { revalidatePath } from 'next/cache'
 import { checkPermission } from '@/lib/permissions'
 import { getSiteUrl } from '@/lib/siteUrl'
 
+// Roles que se pueden asignar al invitar (los mismos que ofrece la pantalla). Nunca 'owner'.
+const INVITABLE_ROLES = ['shop_manager', 'mechanic', 'receptionist', 'parts_manager', 'accountant']
+
 export async function inviteUser(formData: FormData) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -14,6 +17,10 @@ export async function inviteUser(formData: FormData) {
 
   const email = (formData.get('email') as string)?.trim().toLowerCase()
   const role  = (formData.get('role') as string)?.trim()
+
+  if (role && !INVITABLE_ROLES.includes(role)) {
+    redirect('/settings/users?error=' + encodeURIComponent('Rol no válido'))
+  }
 
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     redirect('/settings/users?error=' + encodeURIComponent('Ingresa un correo electrónico válido'))
@@ -97,6 +104,10 @@ export async function revokeInvite(formData: FormData) {
   if (!targetUser?.user || targetTenantId !== myProfile.tenant_id) {
     redirect('/settings/users?error=' + encodeURIComponent('Invitación no encontrada en este taller'))
   }
+  // Solo invitaciones pendientes: nunca borrar una cuenta que ya aceptó o inició sesión
+  if (targetUser.user.confirmed_at || targetUser.user.last_sign_in_at) {
+    redirect('/settings/users?error=' + encodeURIComponent('Esa invitación ya fue aceptada'))
+  }
 
   await adminClient.auth.admin.deleteUser(targetUserId)
   revalidatePath('/settings/users')
@@ -108,16 +119,34 @@ export async function resendInvite(formData: FormData) {
   if (!user) redirect('/auth/login')
 
   const targetUserId = formData.get('user_id') as string
-  const email        = formData.get('email') as string
-  const role         = formData.get('role') as string | null
-  const tenantId     = formData.get('tenant_id') as string
+  if (!targetUserId) redirect('/settings/users?error=' + encodeURIComponent('Usuario no válido'))
 
   const adminClient = createAdminClient()
+
+  const { data: myProfile } = await adminClient
+    .from('user_profile').select('tenant_id').eq('id', user.id).single()
+
+  const canInvite = await checkPermission('users.invite')
+  if (!canInvite || !myProfile?.tenant_id) {
+    redirect('/settings/users?error=' + encodeURIComponent('No tienes permiso para reenviar invitaciones'))
+  }
+
+  // El correo, el taller y el rol salen de la invitación guardada, nunca del formulario
+  const { data: target } = await adminClient.auth.admin.getUserById(targetUserId)
+  const meta = (target?.user?.user_metadata ?? {}) as Record<string, unknown>
+  if (!target?.user?.email || meta.tenant_id !== myProfile.tenant_id) {
+    redirect('/settings/users?error=' + encodeURIComponent('Invitación no encontrada en este taller'))
+  }
+  if (target.user.confirmed_at || target.user.last_sign_in_at) {
+    redirect('/settings/users?error=' + encodeURIComponent('Esa invitación ya fue aceptada'))
+  }
+  const storedRole = typeof meta.role === 'string' && INVITABLE_ROLES.includes(meta.role) ? meta.role : null
+
   await adminClient.auth.admin.deleteUser(targetUserId)
 
-  const { error } = await adminClient.auth.admin.inviteUserByEmail(email, {
+  const { error } = await adminClient.auth.admin.inviteUserByEmail(target.user.email, {
     redirectTo: `${getSiteUrl()}/auth/confirm`,
-    data: { tenant_id: tenantId, role: role || null },
+    data: { tenant_id: myProfile.tenant_id, role: storedRole },
   })
 
   if (error) {

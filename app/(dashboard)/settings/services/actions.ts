@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
+import { getActorTenant, isUuid } from '@/lib/tenant-guard'
 
 export async function upsertService(formData: FormData) {
   const supabase = await createClient()
@@ -28,7 +29,9 @@ export async function upsertService(formData: FormData) {
   }
 
   if (id) {
-    await adminClient.from('service_catalog').update(data).eq('id', id)
+    // Solo filas del propio taller: sin este filtro se podia reasignar una fila ajena a este taller
+    if (!isUuid(id)) return
+    await adminClient.from('service_catalog').update(data).eq('id', id).eq('tenant_id', profile.tenant_id)
   } else {
     await adminClient.from('service_catalog').insert(data)
   }
@@ -37,13 +40,13 @@ export async function upsertService(formData: FormData) {
 }
 
 export async function toggleService(formData: FormData) {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/auth/login')
+  const actor = await getActorTenant()
+  if (!actor) return
 
   const adminClient = createAdminClient()
   const id = formData.get('id') as string
+  if (!isUuid(id)) return
   const current = formData.get('is_active') === 'true'
-  await adminClient.from('service_catalog').update({ is_active: !current }).eq('id', id)
+  await adminClient.from('service_catalog').update({ is_active: !current }).eq('id', id).eq('tenant_id', actor.tenantId)
   revalidatePath('/settings/services')
 }
