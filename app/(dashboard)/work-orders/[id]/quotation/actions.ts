@@ -74,6 +74,15 @@ export async function addQuotationItem(formData: FormData) {
 
   if (unitPrice <= 0 || quantity <= 0) return
 
+  // El hallazgo debe ser de este taller y de la misma orden; si no, se ignora el vínculo.
+  let findingId = (formData.get('finding_id') as string) || null
+  if (findingId) {
+    const { data: finding } = isUuid(findingId)
+      ? await adminClient.from('work_order_finding').select('id').eq('id', findingId).eq('tenant_id', actor.tenantId).eq('work_order_id', workOrderId).maybeSingle()
+      : { data: null }
+    if (!finding) findingId = null
+  }
+
   // El ítem de inventario debe ser del mismo taller; si no, se ignora el vínculo.
   if (inventoryItemId) {
     const { data: invItem } = isUuid(inventoryItemId)
@@ -105,6 +114,7 @@ export async function addQuotationItem(formData: FormData) {
       authorization_status: 'approved',
       is_customer_supplied: false,
       ...(inventoryItemId ? { inventory_item_id: inventoryItemId } : {}),
+      ...(findingId ? { finding_id: findingId } : {}),
     }),
     adminClient.from('quotation').update({ subtotal: newTotal, total: newTotal }).eq('id', quotationId).eq('tenant_id', actor.tenantId),
   ])

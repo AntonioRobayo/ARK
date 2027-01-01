@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState, useTransition } from 'react'
+import { usePathname, useRouter } from 'next/navigation'
 import { addQuotationItem } from './actions'
 
 type InventoryItem = {
@@ -21,6 +22,8 @@ type Props = {
   currentTotal: number
   inventoryItems: InventoryItem[]
   vehicleLabel?: string
+  findings: { id: string; description: string }[]
+  defaultFindingId?: string
 }
 
 const ITEM_TYPE_MAP: Record<string, string> = {
@@ -30,7 +33,10 @@ const ITEM_TYPE_MAP: Record<string, string> = {
   service: 'service',
 }
 
-export default function AddQuotationItemForm({ quotationId, workOrderId, currentTotal, inventoryItems, vehicleLabel }: Props) {
+export default function AddQuotationItemForm({ quotationId, workOrderId, currentTotal, inventoryItems, vehicleLabel, findings, defaultFindingId }: Props) {
+  const router = useRouter()
+  const pathname = usePathname()
+  const [findingId, setFindingId] = useState(defaultFindingId ?? '')
   const [query, setQuery] = useState('')
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null)
   const [showDropdown, setShowDropdown] = useState(false)
@@ -93,11 +99,14 @@ export default function AddQuotationItemForm({ quotationId, workOrderId, current
       setItemType('service')
       setQuantity(1)
       setTaxRate(0)
+      setFindingId('')
+      // Drop ?finding= so the next "Cotizar" click preselects again
+      if (defaultFindingId) router.replace(pathname, { scroll: false })
     })
   }
 
   return (
-    <div className="border-t border-gray-100 pt-4">
+    <div id="agregar-item" className="border-t border-gray-100 pt-4 scroll-mt-20">
       <h3 className="text-xs font-semibold text-gray-600 mb-3">Agregar ítem</h3>
       <form ref={formRef} action={handleSubmit} className="space-y-3">
         <input type="hidden" name="quotation_id" value={quotationId} />
@@ -176,6 +185,25 @@ export default function AddQuotationItemForm({ quotationId, workOrderId, current
             </div>
           )}
         </div>
+
+        {findings.length > 0 && (
+          <div>
+            <label className="block text-xs text-gray-500 mb-1">Corresponde al hallazgo (opcional)</label>
+            <select
+              name="finding_id"
+              value={findingId}
+              onChange={e => setFindingId(e.target.value)}
+              className="w-full min-w-0 px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400"
+            >
+              <option value="">Ninguno</option>
+              {findings.map(f => (
+                <option key={f.id} value={f.id}>
+                  {f.description.length > 70 ? `${f.description.slice(0, 70)}…` : f.description}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* Item fields */}
         <div className="grid grid-cols-2 gap-3">

@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { upsertQuotation, removeQuotationItem, changeQuotationStatus } from './actions'
 import AddQuotationItemForm from './AddQuotationItemForm'
+import FindingsCard from './FindingsCard'
 
 function fmt(n: number | null | undefined) {
   if (n == null) return '—'
@@ -38,10 +39,10 @@ export default async function QuotationPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ sent?: string; error?: string }>
+  searchParams: Promise<{ sent?: string; error?: string; finding?: string }>
 }) {
   const { id } = await params
-  const { sent, error } = await searchParams
+  const { sent, error, finding } = await searchParams
 
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -60,10 +61,10 @@ export default async function QuotationPage({
   const customer = Array.isArray(ot.customer) ? ot.customer[0] : ot.customer as any
   const vehicle  = Array.isArray(ot.vehicle)  ? ot.vehicle[0]  : ot.vehicle as any
 
-  const [{ data: quotations }, { data: inventoryItemsRaw }] = await Promise.all([
+  const [{ data: quotations }, { data: inventoryItemsRaw }, { data: findings }] = await Promise.all([
     admin
       .from('quotation')
-      .select('id, number, status, subtotal, tax_amount, discount_amount, total, notes, created_at, quotation_item(id, description, brand, reference, quantity, unit_price, item_type, tax_rate_snapshot, discount_pct, subtotal)')
+      .select('id, number, status, subtotal, tax_amount, discount_amount, total, notes, created_at, quotation_item(id, description, brand, reference, quantity, unit_price, item_type, tax_rate_snapshot, discount_pct, subtotal, finding_id, customer_response, authorization_status)')
       .eq('work_order_id', id)
       .order('created_at', { ascending: false }),
     admin
@@ -73,6 +74,11 @@ export default async function QuotationPage({
       .eq('is_active', true)
       .is('deleted_at', null)
       .order('name'),
+    admin
+      .from('work_order_finding')
+      .select('id, description, severity, status, customer_response')
+      .eq('work_order_id', id)
+      .order('created_at', { ascending: true }),
   ])
 
   const vehicleBrand = vehicle?.brand?.toLowerCase() ?? ''
@@ -203,6 +209,12 @@ export default async function QuotationPage({
         )}
       </div>
 
+      <FindingsCard
+        findings={findings ?? []}
+        quotations={(quotations ?? []) as any[]}
+        quoteHref={quotation && editable ? (findingId) => `/work-orders/${id}/quotation?finding=${findingId}#agregar-item` : null}
+      />
+
       {/* Ítems */}
       {quotation && (
         <div className="bg-white border border-gray-200 rounded-xl p-5">
@@ -274,6 +286,9 @@ export default async function QuotationPage({
           {/* Agregar ítem */}
           {editable && (
             <AddQuotationItemForm
+              key={finding ?? 'none'}
+              findings={(findings ?? []).map(f => ({ id: f.id, description: f.description }))}
+              defaultFindingId={(findings ?? []).some(f => f.id === finding) ? finding : undefined}
               quotationId={quotation.id}
               workOrderId={id}
               currentTotal={quotation.total ?? 0}
