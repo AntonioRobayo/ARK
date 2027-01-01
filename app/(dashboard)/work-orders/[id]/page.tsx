@@ -308,18 +308,21 @@ export default async function WorkOrderDetailPage({
                 <p className="text-xs text-emerald-600 font-medium">
                   ✅ Cliente notificado · <LocalDate date={(ot as any).reception_notified_at} options={{ day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' }} />
                 </p>
-              ) : ot.customer?.email ? (
+              ) : !ot.customer?.email && (
+                <p className="text-xs text-gray-400">Sin email — no se puede notificar</p>
+              )}
+              {ot.customer?.email && (
                 <form action={notifyReception}>
                   <input type="hidden" name="ot_id" value={ot.id} />
                   <button
                     type="submit"
-                    className="text-xs px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg font-medium transition-colors"
+                    className={(ot as any).reception_notified_at
+                      ? 'text-xs px-3 py-1.5 border border-gray-200 text-gray-600 hover:border-gray-400 rounded-lg font-medium transition-colors'
+                      : 'text-xs px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg font-medium transition-colors'}
                   >
-                    Notificar ingreso al cliente →
+                    {(ot as any).reception_notified_at ? 'Reenviar notificación' : 'Notificar ingreso al cliente →'}
                   </button>
                 </form>
-              ) : (
-                <p className="text-xs text-gray-400">Sin email — no se puede notificar</p>
               )}
             </div>
           </div>

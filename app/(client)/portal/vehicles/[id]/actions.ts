@@ -38,16 +38,14 @@ export async function recordCustomerMileage(vehicleId: string, formData: FormDat
 
   if (!vcLink) return
 
-  // Get last mileage to validate (must be greater)
-  const { data: lastLog } = await adminClient
-    .from('vehicle_mileage_log')
-    .select('mileage')
-    .eq('vehicle_id', vehicleId)
-    .order('recorded_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+  // Must be greater than the vehicle's current mileage
+  const { data: vehicle } = await adminClient
+    .from('vehicle')
+    .select('current_mileage')
+    .eq('id', vehicleId)
+    .single()
 
-  if (lastLog && mileageNum <= lastLog.mileage) return
+  if (vehicle?.current_mileage != null && mileageNum <= vehicle.current_mileage) return
 
   await Promise.all([
     adminClient.from('vehicle_mileage_log').insert({

@@ -38,19 +38,38 @@ export async function createWorkOrder(formData: FormData) {
     redirect('/work-orders/new?error=' + encodeURIComponent('No hay una sede configurada para este taller'))
   }
 
-  const { data: nextNum, error: numError } = await adminClient
-    .rpc('next_document_number', { p_tenant_id: profile.tenant_id, p_doc_type: 'OT' })
-
-  if (numError || !nextNum) {
-    redirect('/work-orders/new?error=' + encodeURIComponent('Error al generar número de OT: ' + numError?.message))
-  }
-
   const receptionMileage = formData.get('reception_mileage')
   const fuelLevel        = formData.get('fuel_level')
   const technicianId     = formData.get('technician_id') as string
   const estimatedAt      = formData.get('estimated_delivery_at') as string
   const appointmentId    = (formData.get('appointment_id') as string) || null
   const vehicleId        = formData.get('vehicle_id') as string
+
+  // Checked before taking an OT number so a rejected form leaves no gap in the sequence
+  if (receptionMileage) {
+    const { data: vehicle } = await adminClient
+      .from('vehicle')
+      .select('current_mileage')
+      .eq('id', vehicleId)
+      .single()
+
+    if (vehicle?.current_mileage != null && Number(receptionMileage) < vehicle.current_mileage) {
+      const params = new URLSearchParams({
+        customer_id: formData.get('customer_id') as string,
+        vehicle_id:  vehicleId,
+        error:       `El kilometraje no puede ser menor al actual del vehículo (${vehicle.current_mileage} km).`,
+      })
+      if (appointmentId) params.set('appointment_id', appointmentId)
+      redirect(`/work-orders/new?${params}`)
+    }
+  }
+
+  const { data: nextNum, error: numError } = await adminClient
+    .rpc('next_document_number', { p_tenant_id: profile.tenant_id, p_doc_type: 'OT' })
+
+  if (numError || !nextNum) {
+    redirect('/work-orders/new?error=' + encodeURIComponent('Error al generar número de OT: ' + numError?.message))
+  }
 
   const { data: ot, error } = await adminClient
     .from('work_order')
