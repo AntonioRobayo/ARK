@@ -4,6 +4,7 @@ import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
 import type { WorkOrderStatus } from '@/types/database'
 import { getReceivedDates, isPreviousOwnerOrder } from '../../history/owned'
+import { PendingResponses, CommunicationsTimeline } from './Communications'
 
 export const revalidate = 30
 
@@ -130,12 +131,14 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
     { data: quotations },
     { data: customerParts },
     { data: custodyItems },
+    { data: allQuotations },
+    { data: audit },
   ] = await Promise.all([
     adminClient
       .from('work_order')
       .select(`
         id, number, status, created_at, closed_at, vehicle_id, customer_id, tenant_id,
-        reception_notes, estimated_delivery_at,
+        reception_notes, estimated_delivery_at, reception_notified_at,
         vehicle:vehicle_id(plate, brand, model),
         technician:technician_id(first_name, last_name)
       `)
@@ -143,7 +146,7 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
       .single(),
     adminClient
       .from('work_order_finding')
-      .select('id, description, severity, customer_response, status')
+      .select('id, description, severity, customer_response, status, notified_at, customer_responded_at, response_token')
       .eq('work_order_id', id)
       .in('status', ['notified', 'responded'])
       .order('created_at', { ascending: true }),
@@ -155,7 +158,7 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
       .order('created_at', { ascending: true }),
     adminClient
       .from('quotation')
-      .select('id, number, total, quotation_item(id, description, quantity, unit_price, subtotal)')
+      .select('id, number, total, quotation_item(id, description, quantity, unit_price, subtotal, customer_response)')
       .eq('work_order_id', id)
       .eq('status', 'approved')
       .order('created_at', { ascending: true }),
@@ -168,6 +171,16 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
       .from('custody_item')
       .select('id, description, location')
       .eq('work_order_id', id),
+    adminClient
+      .from('quotation')
+      .select('id, number, status, sent_at, approved_at, response_token, quotation_item(id, description, customer_response)')
+      .eq('work_order_id', id)
+      .neq('status', 'draft'),
+    adminClient
+      .from('tenant_audit_log')
+      .select('id, event, created_at, details')
+      .in('event', ['work_order.reception_notified', 'quotation.sent', 'quotation.customer_responded'])
+      .filter('details->>work_order_id', 'eq', id),
   ])
 
   if (!ot) notFound()
@@ -197,6 +210,9 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
 
   const received = await getReceivedDates(adminClient, user.id)
   const previousOwner = isPreviousOwnerOrder(ot as any, received.get(ot.vehicle_id), userCustomerIds)
+
+  // Only whoever received the emails may answer them
+  const canRespond = userCustomerIds.includes((ot as any).customer_id)
 
   const shopName = (tenant as any)?.name ?? null
 
@@ -305,6 +321,10 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
         </div>
       </div>
 
+      {canRespond && !previousOwner && !isCancelled && (
+        <PendingResponses otId={id} findings={notifiedFindings as any} quotations={(allQuotations ?? []) as any} />
+      )}
+
       {/* 5-step progress pipeline */}
       {!isCancelled && (
         <div className="rounded-2xl border border-gray-200 bg-white p-5 mb-5">
@@ -380,7 +400,9 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
           <p className="text-sm font-semibold text-gray-700 mb-3">Servicios autorizados</p>
           <div className="space-y-5">
             {approvedQuotations.map((q: any) => {
-              const items: any[] = Array.isArray(q.quotation_item) ? q.quotation_item : []
+              const all: any[] = Array.isArray(q.quotation_item) ? q.quotation_item : []
+              const items = all.filter((i) => i.customer_response !== 'rejected')
+              const total = items.length === all.length ? q.total : items.reduce((sum, i) => sum + Number(i.subtotal), 0)
               return (
                 <div key={q.id}>
                   {approvedQuotations.length > 1 && (
@@ -409,7 +431,7 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
                     <div className="mt-3 pt-3 border-t border-gray-100 flex justify-between text-sm font-semibold">
                       <span className="text-gray-700">Total</span>
                       <span className="text-gray-900 tabular-nums">
-                        {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(q.total)}
+                        {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(total)}
                       </span>
                     </div>
                   )}
@@ -418,6 +440,15 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
             })}
           </div>
         </div>
+      )}
+
+      {!previousOwner && (
+        <CommunicationsTimeline
+          receptionNotifiedAt={(ot as any).reception_notified_at}
+          findings={notifiedFindings as any}
+          quotations={(allQuotations ?? []) as any}
+          audit={(audit ?? []) as any}
+        />
       )}
 
       {/* Reception: notes + intake photos */}

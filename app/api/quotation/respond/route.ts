@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
   const tenantSettings = (tenant?.settings ?? {}) as Record<string, string>
 
   const items = (quotation.quotation_item ?? []) as any[]
-  const alreadyResponded = items.some(i => i.customer_response !== null)
+  const alreadyResponded = quotation.status !== 'sent' || items.some(i => i.customer_response !== null)
 
   return NextResponse.json({
     quotationNumber: quotation.number,
@@ -72,13 +72,18 @@ export async function POST(request: NextRequest) {
 
   const { data: quotation } = await admin
     .from('quotation')
-    .select('id, tenant_id, number, work_order_id, quotation_item(id)')
+    .select('id, tenant_id, number, status, work_order_id, quotation_item(id, customer_response)')
     .eq('response_token', token)
     .single()
 
   if (!quotation) return NextResponse.json({ error: 'not_found' }, { status: 404 })
 
-  const items = (quotation.quotation_item ?? []) as { id: string }[]
+  const items = (quotation.quotation_item ?? []) as { id: string; customer_response: string | null }[]
+
+  // The same request can be opened from the email and from the portal
+  if (quotation.status !== 'sent' || items.some(i => i.customer_response !== null)) {
+    return NextResponse.json({ error: 'Esta cotización ya fue respondida o ya no está disponible.' }, { status: 409 })
+  }
 
   // Update customer_response for each item
   const updates = items.map(item =>

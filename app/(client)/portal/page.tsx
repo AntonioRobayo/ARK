@@ -131,6 +131,20 @@ export default async function PortalHomePage() {
     .eq('to_user_id', user.id)
     .eq('status', 'pending')
 
+  // Orders where the workshop is waiting for an answer
+  const waiting = new Set<string>()
+  if (activeOTs.length > 0) {
+    const otIds = activeOTs.map((o: any) => o.id as string)
+    const [{ data: findingRows }, { data: quotationRows }] = await Promise.all([
+      adminClient.from('work_order_finding').select('work_order_id').in('work_order_id', otIds).eq('status', 'notified'),
+      adminClient.from('quotation').select('work_order_id, quotation_item(customer_response)').in('work_order_id', otIds).eq('status', 'sent'),
+    ])
+    for (const f of findingRows ?? []) waiting.add(f.work_order_id)
+    for (const q of (quotationRows ?? []) as any[]) {
+      if ((q.quotation_item ?? []).every((i: any) => !i.customer_response)) waiting.add(q.work_order_id)
+    }
+  }
+
   // A vehicle can come from a workshop that is not among the user's own customer records
   const missingTenants = [...new Set(activeOTs.map((o: any) => o.tenant_id as string))].filter((id) => !tenantMap[id])
   if (missingTenants.length > 0) {
@@ -198,6 +212,9 @@ export default async function PortalHomePage() {
                           {ot.number}
                           {shopName && <span className="ml-1.5">· {shopName}</span>}
                         </p>
+                        {waiting.has(ot.id) && (
+                          <p className="text-xs font-semibold text-orange-600 mt-1">Esperan tu respuesta →</p>
+                        )}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">

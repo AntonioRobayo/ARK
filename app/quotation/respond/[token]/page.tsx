@@ -137,6 +137,14 @@ export default function QuotationRespondPage() {
             Ya registramos tu respuesta sobre la cotización <strong>{data.quotationNumber}</strong>.
             El taller recibirá una notificación.
           </p>
+          {/^[0-9a-f-]{36}$/.test(new URLSearchParams(window.location.search).get('ot') ?? '') && (
+            <a
+              href={`/portal/ot/${new URLSearchParams(window.location.search).get('ot')}`}
+              style={{ display: 'block', marginTop: 24, padding: '14px', borderRadius: 10, background: '#FF7316', color: '#fff', fontSize: 14, fontWeight: 600, textDecoration: 'none' }}
+            >
+              Volver a mi orden
+            </a>
+          )}
         </div>
         <div style={{ borderTop: '1px solid #F3F4F6', padding: '20px clamp(16px, 5vw, 32px)', background: '#FAFAFA', textAlign: 'center' }}>
           <img src="/logo-ark.png" alt="ARK" style={{ height: 24, opacity: 0.4, display: 'inline-block' }} />

@@ -91,7 +91,7 @@ export default async function WorkOrderDetailPage({
     adminClient
       .from('tenant_audit_log')
       .select('id, event, created_at, details')
-      .or('event.like.finding.%,event.like.customer_part.%,event.like.custody_item.%')
+      .or('event.like.finding.%,event.like.customer_part.%,event.like.custody_item.%,event.like.quotation.%,event.eq.work_order.reception_notified')
       .filter('details->>work_order_id', 'eq', id)
       .order('created_at', { ascending: false }),
     adminClient
@@ -201,11 +201,17 @@ export default async function WorkOrderDetailPage({
     'customer_part.added':           'Repuesto del cliente registrado',
     'custody_item.added':            'Objeto en custodia registrado',
     'quotation.customer_responded':  'Cliente respondió la cotización',
+    'quotation.sent':                'Cotización enviada al cliente',
+    'work_order.reception_notified': 'Ingreso notificado al cliente',
   }
 
   const mergedTimeline = [
     ...(statusLog ?? []).map((e: any) => ({ ...e, _type: 'status' as const })),
     ...(auditLog ?? []).map((e: any) => ({ ...e, _type: 'audit' as const })),
+    // Orders notified before sends were logged only keep the latest date
+    ...((ot as any).reception_notified_at && !(auditLog ?? []).some((e: any) => e.event === 'work_order.reception_notified')
+      ? [{ id: 'reception-notified', event: 'work_order.reception_notified', created_at: (ot as any).reception_notified_at, details: {}, _type: 'audit' as const }]
+      : []),
   ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
   const items = activeQuotation?.quotation_item ?? []
   const totalServices = items.reduce((s: number, i: any) => s + (i.subtotal ?? 0), 0)
@@ -644,6 +650,9 @@ export default async function WorkOrderDetailPage({
                           {entry.details?.items_approved > 0 && entry.details?.items_rejected > 0 && ' · '}
                           {entry.details?.items_rejected > 0 && `${entry.details.items_rejected} rechazado${entry.details.items_rejected > 1 ? 's' : ''}`}
                         </p>
+                      )}
+                      {entry._type === 'audit' && entry.event.startsWith('quotation.') && entry.details?.quotation_number && (
+                        <p className="text-xs text-gray-400 mt-0.5">{entry.details.quotation_number}</p>
                       )}
                       {entry._type === 'status' && entry.reason && (
                         <p className="text-xs text-gray-400 mt-0.5 truncate">{entry.reason}</p>

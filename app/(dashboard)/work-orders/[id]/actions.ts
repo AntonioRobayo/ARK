@@ -477,6 +477,12 @@ export async function notifyReception(formData: FormData) {
   })
 
   await admin.from('work_order').update({ reception_notified_at: new Date().toISOString() }).eq('id', otId)
+  await admin.from('tenant_audit_log').insert({
+    tenant_id: ot.tenant_id,
+    event: 'work_order.reception_notified',
+    actor_id: user.id,
+    details: { work_order_id: otId },
+  })
 
   revalidatePath(`/work-orders/${otId}`)
   redirect(`/work-orders/${otId}?reception_notified=1`)

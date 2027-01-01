@@ -144,6 +144,18 @@ export async function changeQuotationStatus(formData: FormData) {
 
   await adminClient.from('quotation').update(update).eq('id', quotationId)
 
+  if (newStatus === 'sent') {
+    const { data: sent } = await adminClient.from('quotation').select('tenant_id, number').eq('id', quotationId).single()
+    if (sent) {
+      await adminClient.from('tenant_audit_log').insert({
+        tenant_id: sent.tenant_id,
+        event: 'quotation.sent',
+        actor_id: user.id,
+        details: { work_order_id: workOrderId, quotation_id: quotationId, quotation_number: sent.number },
+      })
+    }
+  }
+
   // Reserve inventory stock when approving
   if (newStatus === 'approved') {
     void (async () => {

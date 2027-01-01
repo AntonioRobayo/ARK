@@ -131,6 +131,14 @@ export default function FindingsRespondPage() {
               ? 'Esta solicitud ya fue respondida anteriormente. Si tienes dudas, contáctanos.'
               : 'El equipo del taller ya tiene tu respuesta y procederá en consecuencia.'}
           </p>
+          {/^[0-9a-f-]{36}$/.test(new URLSearchParams(window.location.search).get('ot') ?? '') && (
+            <a
+              href={`/portal/ot/${new URLSearchParams(window.location.search).get('ot')}`}
+              style={{ display: 'block', marginTop: 24, padding: '14px', borderRadius: 10, background: '#FF7316', color: '#fff', fontSize: 14, fontWeight: 600, textDecoration: 'none' }}
+            >
+              Volver a mi orden
+            </a>
+          )}
         </div>
         <div style={{ borderTop: '1px solid #F3F4F6', padding: '20px clamp(16px, 5vw, 32px)', background: '#FAFAFA', textAlign: 'center' }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
