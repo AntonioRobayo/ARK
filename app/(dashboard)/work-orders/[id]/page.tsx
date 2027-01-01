@@ -18,6 +18,7 @@ import { CustomerPartsSection } from '@/components/work-orders/CustomerPartsSect
 import { AreaRouteSection } from '@/components/work-orders/AreaRouteSection'
 import type { WorkSessionEntry } from '@/components/work-orders/PhaseTimeLog'
 import { AutoRefreshOnce } from '@/components/work-orders/AutoRefreshOnce'
+import { AwaitingResponseRefresh } from '@/components/work-orders/AwaitingResponseRefresh'
 
 export default async function WorkOrderDetailPage({
   params,
@@ -217,8 +218,14 @@ export default async function WorkOrderDetailPage({
   const unpaidInvoice = billing.liveInvoices.find(i => i.status !== 'paid')
   const workFinished = ['ready_for_delivery', 'delivered_with_balance', 'closed'].includes(ot.status)
 
+  // Hay respuestas del cliente pendientes (hallazgo notificado o cotización enviada)
+  const awaitingCustomerResponse =
+    (findings ?? []).some(f => f.status === 'notified' && !f.customer_responded_at) ||
+    allQuotations.some(q => q.status === 'sent')
+
   return (
     <div className="max-w-5xl">
+      <AwaitingResponseRefresh active={awaitingCustomerResponse} />
       {isNew === '1' && (
         <>
           <AutoRefreshOnce delayMs={5000} />
