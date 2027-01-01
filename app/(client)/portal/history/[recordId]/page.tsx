@@ -14,6 +14,7 @@ export default async function EditRecordPage({ params }: { params: Promise<{ rec
     .select('*, vehicle_service_record_item(position, description, brand, reference, quantity, unit_cost)')
     .eq('id', recordId)
     .eq('owner_user_id', user.id)
+    .or(`created_by_user_id.is.null,created_by_user_id.eq.${user.id}`)
     .maybeSingle()
 
   if (!record || !vehicles.some((v) => v.id === record.vehicle_id)) notFound()

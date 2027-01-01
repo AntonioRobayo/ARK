@@ -6,6 +6,7 @@ import { STATUS_LABEL, STATUS_COLOR, formatOtNumber } from '@/lib/work-order-uti
 import type { WorkOrderStatus } from '@/types/database'
 import { recordCustomerMileage, updateVehicleDocDates } from './actions'
 import { AdBanner } from '@/components/ad-banner'
+import { TransferSection } from '../../transfers/TransferSection'
 
 interface WorkOrderRow {
   id: string
@@ -92,6 +93,14 @@ export default async function VehicleHistoryPage({
   if (!vehicle || !vcLink) notFound()
 
   const vRow = vehicle as VehicleRow
+
+  const { data: pendingTransfer } = await adminClient
+    .from('vehicle_transfer')
+    .select('id, to_email')
+    .eq('vehicle_id', id)
+    .eq('from_user_id', user.id)
+    .eq('status', 'pending')
+    .maybeSingle()
 
   const { data: workOrders } = await adminClient
     .from('work_order')
@@ -342,6 +351,8 @@ export default async function VehicleHistoryPage({
           </div>
         </div>
       )}
+
+      <TransferSection vehicleId={id} pendingTransfer={pendingTransfer} />
     </div>
   )
 }

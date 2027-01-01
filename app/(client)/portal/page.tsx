@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import type { WorkOrderStatus } from '@/types/database'
 import { AdBanner } from '@/components/ad-banner'
+import { IncomingTransfer } from './transfers/IncomingTransfer'
 
 const ACTIVE_STATUSES: WorkOrderStatus[] = [
   'received', 'in_diagnosis', 'quotation_sent', 'awaiting_authorization',
@@ -76,17 +77,11 @@ export default async function PortalHomePage() {
   const latestMileage: Record<string, { mileage: number; recorded_at: string }> = {}
 
   if (customerIds.length > 0) {
-    const [{ data: vcLinks }, { data: otData }, { data: tData }] = await Promise.all([
+    const [{ data: vcLinks }, { data: tData }] = await Promise.all([
       adminClient
         .from('vehicle_customer')
         .select('vehicle_id, customer_id')
         .in('customer_id', customerIds),
-      adminClient
-        .from('work_order')
-        .select('id, number, status, vehicle_id, tenant_id, vehicle:vehicle_id(plate, brand, model)')
-        .in('customer_id', customerIds)
-        .in('status', ACTIVE_STATUSES)
-        .order('created_at', { ascending: false }),
       adminClient
         .from('tenants')
         .select('id, name')
@@ -102,7 +97,7 @@ export default async function PortalHomePage() {
     const vehicleIds = Object.keys(vehicleCustomerMap)
 
     if (vehicleIds.length > 0) {
-      const [{ data: vData }, { data: mileageRows }] = await Promise.all([
+      const [{ data: vData }, { data: mileageRows }, { data: otData }] = await Promise.all([
         adminClient
           .from('vehicle')
           .select('id, plate, brand, model, year, color, vehicle_type, soat_expiry_date, tecnomecanica_expiry_date')
@@ -113,15 +108,34 @@ export default async function PortalHomePage() {
           .select('vehicle_id, mileage, recorded_at')
           .in('vehicle_id', vehicleIds)
           .order('recorded_at', { ascending: false }),
+        adminClient
+          .from('work_order')
+          .select('id, number, status, vehicle_id, tenant_id, vehicle:vehicle_id(plate, brand, model)')
+          .in('vehicle_id', vehicleIds)
+          .in('status', ACTIVE_STATUSES)
+          .order('created_at', { ascending: false }),
       ])
+      activeOTs = otData ?? []
       vehicles = vData ?? []
       for (const row of mileageRows ?? []) {
         if (!latestMileage[row.vehicle_id]) latestMileage[row.vehicle_id] = row
       }
     }
 
-    activeOTs = otData ?? []
     tenantMap = Object.fromEntries((tData ?? []).map((t: any) => [t.id, t.name]))
+  }
+
+  const { data: incoming } = await adminClient
+    .from('vehicle_transfer')
+    .select('id, from_email, vehicle:vehicle_id(plate, brand, model)')
+    .eq('to_user_id', user.id)
+    .eq('status', 'pending')
+
+  // A vehicle can come from a workshop that is not among the user's own customer records
+  const missingTenants = [...new Set(activeOTs.map((o: any) => o.tenant_id as string))].filter((id) => !tenantMap[id])
+  if (missingTenants.length > 0) {
+    const { data: extra } = await adminClient.from('tenants').select('id, name').in('id', missingTenants)
+    for (const t of extra ?? []) tenantMap[t.id] = t.name
   }
 
   const customerTenantMap = Object.fromEntries(customerList.map((c: any) => [c.id, c.tenant_id]))
@@ -137,6 +151,18 @@ export default async function PortalHomePage() {
         </h1>
         <p className="text-sm text-gray-500 mt-1">{user.email}</p>
       </div>
+
+      {(incoming ?? []).map((t: any) => {
+        const v = Array.isArray(t.vehicle) ? t.vehicle[0] : t.vehicle
+        return (
+          <IncomingTransfer
+            key={t.id}
+            id={t.id}
+            fromEmail={t.from_email}
+            vehicle={`${v?.plate?.toUpperCase() ?? ''} ${v?.brand ?? ''} ${v?.model ?? ''}`.trim()}
+          />
+        )
+      })}
 
       {/* Active OTs — most prominent section */}
       {activeOTs.length > 0 && (

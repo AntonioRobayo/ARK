@@ -35,5 +35,23 @@ export async function getOwnedVehicles() {
     }
   }
 
-  return { user, admin, vehicles }
+  return { user, admin, vehicles, customerIds }
 }
+
+/** Vehicles received through a transfer, with the date they were received. */
+export async function getReceivedDates(admin: ReturnType<typeof createAdminClient>, userId: string) {
+  const { data } = await admin
+    .from('vehicle_transfer')
+    .select('vehicle_id, responded_at')
+    .eq('to_user_id', userId)
+    .eq('status', 'accepted')
+    .order('responded_at', { ascending: true })
+  return new Map((data ?? []).map((t) => [t.vehicle_id as string, t.responded_at as string]))
+}
+
+/** True for a work order that belongs to a previous owner: no costs or personal notes. */
+export const isPreviousOwnerOrder = (
+  order: { created_at: string; customer_id: string },
+  receivedAt: string | undefined,
+  customerIds: string[]
+) => !!receivedAt && Date.parse(order.created_at) < Date.parse(receivedAt) && !customerIds.includes(order.customer_id)

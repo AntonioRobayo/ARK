@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { getOwnedVehicles } from './owned'
+import { getOwnedVehicles, getReceivedDates, isPreviousOwnerOrder } from './owned'
 import { formatOtNumber } from '@/lib/work-order-utils'
 
 interface Line {
@@ -15,7 +15,8 @@ interface Entry {
   place: string
   mileage: number | null
   own: boolean
-  href: string
+  href: string | null
+  previousOwner: boolean
   lines: Line[]
 }
 
@@ -35,7 +36,8 @@ export default async function HistorySearchPage({
   searchParams: Promise<{ q?: string; vehicle?: string }>
 }) {
   const { q = '', vehicle = '' } = await searchParams
-  const { user, admin, vehicles } = await getOwnedVehicles()
+  const { user, admin, vehicles, customerIds } = await getOwnedVehicles()
+  const received = await getReceivedDates(admin, user.id)
 
   const selected = vehicles.some((v) => v.id === vehicle) ? vehicle : ''
   const ids = selected ? [selected] : vehicles.map((v) => v.id)
@@ -45,12 +47,12 @@ export default async function HistorySearchPage({
     const [{ data: records }, { data: orders }] = await Promise.all([
       admin
         .from('vehicle_service_record')
-        .select('id, vehicle_id, performed_at, title, shop_name, mileage, notes, vehicle_service_record_item(position, description, brand, reference, quantity)')
+        .select('id, vehicle_id, performed_at, title, shop_name, mileage, notes, created_by_user_id, vehicle_service_record_item(position, description, brand, reference, quantity)')
         .in('vehicle_id', ids)
         .eq('owner_user_id', user.id),
       admin
         .from('work_order')
-        .select('id, number, vehicle_id, tenant_id, created_at, closed_at, delivered_at, reception_mileage, reception_notes, quotation(status, quotation_item(description, brand, reference, quantity, authorization_status, customer_response)), work_order_finding(description, status), work_order_customer_part(description, quantity)')
+        .select('id, number, vehicle_id, customer_id, tenant_id, created_at, closed_at, delivered_at, reception_mileage, reception_notes, quotation(status, quotation_item(description, brand, reference, quantity, authorization_status, customer_response)), work_order_finding(description, status), work_order_customer_part(description, quantity)')
         .in('vehicle_id', ids)
         .neq('status', 'cancelled'),
     ])
@@ -62,15 +64,18 @@ export default async function HistorySearchPage({
     const shopNames = new Map((tenants ?? []).map((t: any) => [t.id, t.name as string]))
 
     for (const r of (records ?? []) as any[]) {
+      // A record written by a previous owner is read-only and keeps their notes private
+      const inherited = !!r.created_by_user_id && r.created_by_user_id !== user.id
       entries.push({
         key: r.id,
+        previousOwner: inherited,
         vehicleId: r.vehicle_id,
         date: r.performed_at,
         title: r.title,
         place: r.shop_name ?? '',
         mileage: r.mileage,
         own: true,
-        href: `/portal/history/${r.id}`,
+        href: inherited ? null : `/portal/history/${r.id}`,
         lines: [
           ...[...(r.vehicle_service_record_item ?? [])]
             .sort((a: any, b: any) => a.position - b.position)
@@ -78,7 +83,7 @@ export default async function HistorySearchPage({
               text: i.description,
               detail: detail([i.brand, i.reference && `Ref. ${i.reference}`, i.quantity && `Cant. ${i.quantity}`]),
             })),
-          ...(r.notes ? [{ text: r.notes, detail: 'Nota' }] : []),
+          ...(r.notes && !inherited ? [{ text: r.notes, detail: 'Nota' }] : []),
         ],
       })
     }
@@ -90,8 +95,10 @@ export default async function HistorySearchPage({
         .filter((i: any) => i.authorization_status !== 'rejected' && i.customer_response !== 'rejected')
         .map((i: any) => ({ text: i.description, detail: detail(['Autorizado', i.brand, i.reference && `Ref. ${i.reference}`, i.quantity > 1 && `Cant. ${i.quantity}`]) }))
 
+      const previous = isPreviousOwnerOrder(o, received.get(o.vehicle_id), customerIds)
       entries.push({
         key: o.id,
+        previousOwner: previous,
         vehicleId: o.vehicle_id,
         date: o.delivered_at ?? o.closed_at ?? o.created_at,
         title: `Orden ${formatOtNumber(o.number)}`,
@@ -105,8 +112,8 @@ export default async function HistorySearchPage({
             .filter((f: any) => f.status === 'notified' || f.status === 'responded')
             .map((f: any) => ({ text: f.description, detail: 'Hallazgo' })),
           ...(o.work_order_customer_part ?? [])
-            .map((p: any) => ({ text: p.description, detail: 'Repuesto que entregaste' })),
-          ...(o.reception_notes ? [{ text: o.reception_notes, detail: 'Observación al ingreso' }] : []),
+            .map((p: any) => ({ text: p.description, detail: previous ? 'Repuesto entregado por el dueño anterior' : 'Repuesto que entregaste' })),
+          ...(o.reception_notes && !previous ? [{ text: o.reception_notes, detail: 'Observación al ingreso' }] : []),
         ],
       })
     }
@@ -176,8 +183,9 @@ export default async function HistorySearchPage({
         </div>
       ) : (
         <div className="space-y-3">
-          {results.map((entry) => (
-            <Link key={entry.key} href={entry.href} className="block rounded-2xl border border-gray-200 bg-white p-4 hover:border-orange-300 transition-all">
+          {results.map((entry) => {
+            const card = (
+              <>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="font-semibold text-gray-900">{entry.title}</p>
@@ -191,7 +199,7 @@ export default async function HistorySearchPage({
                   </p>
                 </div>
                 <span className={`shrink-0 text-xs font-medium px-2 py-0.5 rounded-full ${entry.own ? 'bg-blue-50 text-blue-700' : 'bg-orange-50 text-orange-700'}`}>
-                  {entry.own ? 'Tú' : 'Taller'}
+                  {!entry.own ? 'Taller' : entry.previousOwner ? 'Dueño anterior' : 'Tú'}
                 </span>
               </div>
               {entry.lines.length > 0 && (
@@ -204,8 +212,13 @@ export default async function HistorySearchPage({
                   ))}
                 </ul>
               )}
-            </Link>
-          ))}
+              </>
+            )
+            const box = 'block rounded-2xl border border-gray-200 bg-white p-4'
+            return entry.href
+              ? <Link key={entry.key} href={entry.href} className={`${box} hover:border-orange-300 transition-all`}>{card}</Link>
+              : <div key={entry.key} className={box}>{card}</div>
+          })}
         </div>
       )}
     </div>

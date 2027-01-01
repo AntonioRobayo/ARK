@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
 import type { WorkOrderStatus } from '@/types/database'
+import { getReceivedDates, isPreviousOwnerOrder } from '../../history/owned'
 
 export const revalidate = 30
 
@@ -133,7 +134,7 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
     adminClient
       .from('work_order')
       .select(`
-        id, number, status, created_at, closed_at, vehicle_id, tenant_id,
+        id, number, status, created_at, closed_at, vehicle_id, customer_id, tenant_id,
         reception_notes, estimated_delivery_at,
         vehicle:vehicle_id(plate, brand, model),
         technician:technician_id(first_name, last_name)
@@ -194,6 +195,9 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
 
   if (!vehicleLink) notFound()
 
+  const received = await getReceivedDates(adminClient, user.id)
+  const previousOwner = isPreviousOwnerOrder(ot as any, received.get(ot.vehicle_id), userCustomerIds)
+
   const shopName = (tenant as any)?.name ?? null
 
   const status = ot.status as WorkOrderStatus
@@ -207,11 +211,11 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
   const photosIn = (section: string) => allPhotos.filter((p) => p.section === section)
   const receptionPhotos = photosIn('recepcion')
   const partPhotos = photosIn('repuestos_cliente')
-  const custodyPhotos = photosIn('custodia')
+  const custodyPhotos = previousOwner ? [] : photosIn('custodia')
   const workPhotos = photosIn('trabajo')
   const deliveryPhotos = photosIn('entrega')
   const parts = customerParts ?? []
-  const custody = custodyItems ?? []
+  const custody = previousOwner ? [] : custodyItems ?? []
   const approvedQuotations = quotations ?? []
 
   return (
@@ -356,7 +360,7 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
                 </span>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm text-gray-700">{f.description}</p>
-                  {f.customer_response && f.customer_response !== 'pending' && (
+                  {!previousOwner && f.customer_response && f.customer_response !== 'pending' && (
                     <p className={`text-xs mt-0.5 font-medium ${
                       f.customer_response === 'approve_quote' ? 'text-emerald-600' : 'text-gray-400'
                     }`}>
@@ -389,22 +393,26 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
                           <p className="text-gray-800">{item.description}</p>
                           {item.quantity > 1 && (
                             <p className="text-xs text-gray-400 mt-0.5">
-                              {item.quantity} × {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(item.unit_price)}
+                              {previousOwner ? `Cant. ${item.quantity}` : <>{item.quantity} × {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(item.unit_price)}</>}
                             </p>
                           )}
                         </div>
-                        <span className="font-medium text-gray-900 shrink-0 tabular-nums">
-                          {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(item.subtotal)}
-                        </span>
+                        {!previousOwner && (
+                          <span className="font-medium text-gray-900 shrink-0 tabular-nums">
+                            {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(item.subtotal)}
+                          </span>
+                        )}
                       </div>
                     ))}
                   </div>
-                  <div className="mt-3 pt-3 border-t border-gray-100 flex justify-between text-sm font-semibold">
-                    <span className="text-gray-700">Total</span>
-                    <span className="text-gray-900 tabular-nums">
-                      {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(q.total)}
-                    </span>
-                  </div>
+                  {!previousOwner && (
+                    <div className="mt-3 pt-3 border-t border-gray-100 flex justify-between text-sm font-semibold">
+                      <span className="text-gray-700">Total</span>
+                      <span className="text-gray-900 tabular-nums">
+                        {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(q.total)}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -413,9 +421,9 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
       )}
 
       {/* Reception: notes + intake photos */}
-      {(ot.reception_notes || receptionPhotos.length > 0) && (
+      {((ot.reception_notes && !previousOwner) || receptionPhotos.length > 0) && (
         <SectionCard icon="📥" title="Recepción del vehículo" count={receptionPhotos.length}>
-          {ot.reception_notes && (
+          {ot.reception_notes && !previousOwner && (
             <p className="text-sm text-gray-600 leading-relaxed mb-3">{ot.reception_notes}</p>
           )}
           <PhotoGrid photos={receptionPhotos} />
@@ -423,7 +431,7 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
       )}
 
       {(parts.length > 0 || partPhotos.length > 0) && (
-        <SectionCard icon="🔩" title="Repuestos que entregaste" count={partPhotos.length}>
+        <SectionCard icon="🔩" title={previousOwner ? 'Repuestos entregados' : 'Repuestos que entregaste'} count={partPhotos.length}>
           {parts.length > 0 && (
             <ul className="space-y-2 mb-3">
               {parts.map((part: any) => {
@@ -435,7 +443,7 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
                         {part.description}
                         {part.quantity > 1 && <span className="text-gray-400"> × {part.quantity}</span>}
                       </p>
-                      {part.notes && <p className="text-xs text-gray-400 mt-0.5">{part.notes}</p>}
+                      {part.notes && !previousOwner && <p className="text-xs text-gray-400 mt-0.5">{part.notes}</p>}
                     </div>
                     {condition && (
                       <span className={`shrink-0 text-xs font-semibold px-1.5 py-0.5 rounded border ${condition.color}`}>

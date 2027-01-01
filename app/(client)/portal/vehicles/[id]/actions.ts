@@ -2,6 +2,7 @@
 
 import { createPortalClient } from '@/lib/supabase/portal'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { sendSoatAlertEmail, sendTecnoAlertEmail } from '@/lib/email'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 
@@ -22,7 +23,7 @@ export async function updateVehicleDocDates(vehicleId: string, formData: FormDat
 
   const { data: customers } = await adminClient
     .from('customer')
-    .select('id')
+    .select('id, first_name')
     .eq('email', user.email)
     .is('deleted_at', null)
 
@@ -39,6 +40,12 @@ export async function updateVehicleDocDates(vehicleId: string, formData: FormDat
 
   if (!vcLink) return
 
+  const { data: before } = await adminClient
+    .from('vehicle')
+    .select('plate, soat_expiry_date, tecnomecanica_expiry_date')
+    .eq('id', vehicleId)
+    .single()
+
   const { error } = await adminClient
     .from('vehicle')
     .update({
@@ -48,6 +55,31 @@ export async function updateVehicleDocDates(vehicleId: string, formData: FormDat
     .eq('id', vehicleId)
 
   if (error) throw new Error('No pudimos guardar las fechas. Intenta de nuevo.')
+
+  // The daily job only emails 15, 7 and 0 days ahead, so a date saved already
+  // inside that window (or expired) is announced right away.
+  const today = Date.parse(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }))
+  const alerts = [
+    { date: soat, previous: before?.soat_expiry_date, send: sendSoatAlertEmail },
+    { date: tecno, previous: before?.tecnomecanica_expiry_date, send: sendTecnoAlertEmail },
+  ]
+  for (const { date, previous, send } of alerts) {
+    if (!date || date === previous) continue
+    const daysLeft = Math.round((Date.parse(date) - today) / 86_400_000)
+    if (daysLeft > 15) continue
+    try {
+      await send({
+        to: user.email,
+        customerName: customers?.[0]?.first_name ?? '',
+        vehiclePlate: before?.plate ?? '',
+        expiryDate: `${date}T12:00:00`,
+        daysLeft,
+      })
+    } catch (e) {
+      // The date is already saved; a mail failure must not undo that for the user
+      console.error('Vehicle document alert failed', e)
+    }
+  }
 
   revalidatePath('/portal')
   revalidatePath(`/portal/vehicles/${vehicleId}`)

@@ -71,6 +71,7 @@ export async function saveServiceRecord(
       .update({ ...record, updated_at: new Date().toISOString() })
       .eq('id', id)
       .eq('owner_user_id', user.id)
+      .or(`created_by_user_id.is.null,created_by_user_id.eq.${user.id}`)
       .select('id')
       .maybeSingle()
     if (error || !updated) return failed
@@ -79,7 +80,7 @@ export async function saveServiceRecord(
   } else {
     const { data: created, error } = await admin
       .from('vehicle_service_record')
-      .insert({ ...record, owner_user_id: user.id })
+      .insert({ ...record, owner_user_id: user.id, created_by_user_id: user.id })
       .select('id')
       .single()
     if (error || !created) return failed
@@ -123,6 +124,7 @@ export async function deleteServiceRecord(recordId: string) {
     .delete()
     .eq('id', recordId)
     .eq('owner_user_id', user.id)
+    .or(`created_by_user_id.is.null,created_by_user_id.eq.${user.id}`)
   if (error) throw new Error('No pudimos borrar el registro.')
 
   revalidatePath('/portal', 'layout')
