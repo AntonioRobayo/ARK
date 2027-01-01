@@ -199,6 +199,9 @@ export default async function PortalHomePage() {
         <a href="/portal/appointments" className="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-gray-200 bg-white text-sm font-semibold text-gray-700 hover:border-orange-300 hover:shadow-sm transition-all">
           📅 <span>Mis citas</span>
         </a>
+        <a href="/portal/history" className="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-gray-200 bg-white text-sm font-semibold text-gray-700 hover:border-orange-300 hover:shadow-sm transition-all">
+          🔎 <span>Historial</span>
+        </a>
       </div>
 
       <h2 className="text-lg font-bold text-gray-900 mb-4">Mis vehículos</h2>

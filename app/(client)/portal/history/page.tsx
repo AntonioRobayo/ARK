@@ -1,0 +1,213 @@
+import Link from 'next/link'
+import { getOwnedVehicles } from './owned'
+import { formatOtNumber } from '@/lib/work-order-utils'
+
+interface Line {
+  text: string
+  detail: string
+}
+
+interface Entry {
+  key: string
+  vehicleId: string
+  date: string
+  title: string
+  place: string
+  mileage: number | null
+  own: boolean
+  href: string
+  lines: Line[]
+}
+
+// Accent- and case-insensitive, so "liquido" finds "Líquido"
+const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+const formatDate = (value: string) =>
+  new Date(value.length === 10 ? `${value}T00:00:00` : value).toLocaleDateString('es', {
+    day: '2-digit', month: 'short', year: 'numeric', timeZone: value.length === 10 ? undefined : 'America/Bogota',
+  })
+
+const detail = (parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ')
+
+export default async function HistorySearchPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; vehicle?: string }>
+}) {
+  const { q = '', vehicle = '' } = await searchParams
+  const { user, admin, vehicles } = await getOwnedVehicles()
+
+  const selected = vehicles.some((v) => v.id === vehicle) ? vehicle : ''
+  const ids = selected ? [selected] : vehicles.map((v) => v.id)
+  const entries: Entry[] = []
+
+  if (ids.length > 0) {
+    const [{ data: records }, { data: orders }] = await Promise.all([
+      admin
+        .from('vehicle_service_record')
+        .select('id, vehicle_id, performed_at, title, shop_name, mileage, notes, vehicle_service_record_item(position, description, brand, reference, quantity)')
+        .in('vehicle_id', ids)
+        .eq('owner_user_id', user.id),
+      admin
+        .from('work_order')
+        .select('id, number, vehicle_id, tenant_id, created_at, closed_at, delivered_at, reception_mileage, reception_notes, quotation(status, quotation_item(description, brand, reference, quantity, authorization_status, customer_response)), work_order_finding(description, status), work_order_customer_part(description, quantity)')
+        .in('vehicle_id', ids)
+        .neq('status', 'cancelled'),
+    ])
+
+    const tenantIds = [...new Set((orders ?? []).map((o: any) => o.tenant_id as string))]
+    const { data: tenants } = tenantIds.length
+      ? await admin.from('tenants').select('id, name').in('id', tenantIds)
+      : { data: [] }
+    const shopNames = new Map((tenants ?? []).map((t: any) => [t.id, t.name as string]))
+
+    for (const r of (records ?? []) as any[]) {
+      entries.push({
+        key: r.id,
+        vehicleId: r.vehicle_id,
+        date: r.performed_at,
+        title: r.title,
+        place: r.shop_name ?? '',
+        mileage: r.mileage,
+        own: true,
+        href: `/portal/history/${r.id}`,
+        lines: [
+          ...[...(r.vehicle_service_record_item ?? [])]
+            .sort((a: any, b: any) => a.position - b.position)
+            .map((i: any) => ({
+              text: i.description,
+              detail: detail([i.brand, i.reference && `Ref. ${i.reference}`, i.quantity && `Cant. ${i.quantity}`]),
+            })),
+          ...(r.notes ? [{ text: r.notes, detail: 'Nota' }] : []),
+        ],
+      })
+    }
+
+    for (const o of (orders ?? []) as any[]) {
+      const authorized: Line[] = (o.quotation ?? [])
+        .filter((qt: any) => qt.status === 'approved')
+        .flatMap((qt: any) => qt.quotation_item ?? [])
+        .filter((i: any) => i.authorization_status !== 'rejected' && i.customer_response !== 'rejected')
+        .map((i: any) => ({ text: i.description, detail: detail(['Autorizado', i.brand, i.reference && `Ref. ${i.reference}`, i.quantity > 1 && `Cant. ${i.quantity}`]) }))
+
+      entries.push({
+        key: o.id,
+        vehicleId: o.vehicle_id,
+        date: o.delivered_at ?? o.closed_at ?? o.created_at,
+        title: `Orden ${formatOtNumber(o.number)}`,
+        place: shopNames.get(o.tenant_id) ?? '',
+        mileage: o.reception_mileage,
+        own: false,
+        href: `/portal/ot/${o.id}`,
+        lines: [
+          ...authorized,
+          ...(o.work_order_finding ?? [])
+            .filter((f: any) => f.status === 'notified' || f.status === 'responded')
+            .map((f: any) => ({ text: f.description, detail: 'Hallazgo' })),
+          ...(o.work_order_customer_part ?? [])
+            .map((p: any) => ({ text: p.description, detail: 'Repuesto que entregaste' })),
+          ...(o.reception_notes ? [{ text: o.reception_notes, detail: 'Observación al ingreso' }] : []),
+        ],
+      })
+    }
+  }
+
+  const terms = normalize(q).split(/\s+/).filter(Boolean)
+  const matches = (value: string) => terms.every((t) => normalize(value).includes(t))
+  const plates = new Map(vehicles.map((v) => [v.id, v.plate?.toUpperCase() ?? '']))
+
+  const results = entries
+    .flatMap((entry) => {
+      if (terms.length === 0) return [entry]
+      const lines = entry.lines.filter((l) => matches(`${l.text} ${l.detail}`))
+      if (lines.length > 0) return [{ ...entry, lines }]
+      return matches(`${entry.title} ${entry.place}`) ? [entry] : []
+    })
+    .sort((a, b) => Date.parse(b.date) - Date.parse(a.date))
+
+  return (
+    <div>
+      <Link href="/portal" className="inline-block text-sm text-gray-500 hover:text-gray-700 mb-4">← Mis vehículos</Link>
+      <h1 className="text-xl font-bold text-gray-900 mb-4">Mi historial</h1>
+
+      <form action="/portal/history" className="space-y-2 mb-3">
+        <div className="flex gap-2">
+          <input
+            name="q"
+            type="search"
+            defaultValue={q}
+            placeholder="Buscar: refrigerante, frenos, Mobil…"
+            className="flex-1 min-w-0 px-3 py-2.5 border border-gray-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-300"
+          />
+          <button type="submit" className="px-4 rounded-xl text-sm font-semibold text-white" style={{ backgroundColor: '#FF7316' }}>
+            Buscar
+          </button>
+        </div>
+        {vehicles.length > 1 && (
+          <select name="vehicle" defaultValue={selected} aria-label="Vehículo" className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm bg-white">
+            <option value="">Todos mis vehículos</option>
+            {vehicles.map((v) => (
+              <option key={v.id} value={v.id}>{v.plate?.toUpperCase()} · {v.brand} {v.model}</option>
+            ))}
+          </select>
+        )}
+      </form>
+
+      {vehicles.length > 0 && (
+        <Link
+          href={`/portal/history/new${selected ? `?vehicle=${selected}` : ''}`}
+          className="block text-center py-2.5 mb-5 rounded-xl border-2 border-dashed border-gray-300 text-sm font-semibold text-gray-700 hover:border-orange-300"
+        >
+          + Registrar mantenimiento
+        </Link>
+      )}
+
+      {terms.length > 0 && (
+        <p className="text-sm text-gray-500 mb-3">
+          {results.length} {results.length === 1 ? 'resultado' : 'resultados'} para “{q}”
+        </p>
+      )}
+
+      {results.length === 0 ? (
+        <div className="rounded-2xl border border-gray-100 bg-gray-50 p-8 text-center">
+          <p className="text-sm text-gray-500">
+            {terms.length > 0 ? 'No encontramos nada con esa búsqueda.' : 'Todavía no hay registros.'}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {results.map((entry) => (
+            <Link key={entry.key} href={entry.href} className="block rounded-2xl border border-gray-200 bg-white p-4 hover:border-orange-300 transition-all">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold text-gray-900">{entry.title}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {detail([
+                      formatDate(entry.date),
+                      plates.get(entry.vehicleId),
+                      entry.place,
+                      entry.mileage != null && `${entry.mileage.toLocaleString('es-CO')} km`,
+                    ])}
+                  </p>
+                </div>
+                <span className={`shrink-0 text-xs font-medium px-2 py-0.5 rounded-full ${entry.own ? 'bg-blue-50 text-blue-700' : 'bg-orange-50 text-orange-700'}`}>
+                  {entry.own ? 'Tú' : 'Taller'}
+                </span>
+              </div>
+              {entry.lines.length > 0 && (
+                <ul className="mt-3 pt-3 border-t border-gray-100 space-y-1.5">
+                  {entry.lines.map((line, i) => (
+                    <li key={i} className="text-sm text-gray-700 break-words">
+                      {line.text}
+                      {line.detail && <span className="block text-xs text-gray-400">{line.detail}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

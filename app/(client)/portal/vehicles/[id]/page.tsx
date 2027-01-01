@@ -271,6 +271,15 @@ export default async function VehicleHistoryPage({
         )}
       </div>
 
+      <div className="flex flex-col sm:flex-row gap-2 mb-5">
+        <Link href={`/portal/history?vehicle=${id}`} className="flex-1 text-center py-2.5 rounded-xl border-2 border-gray-200 bg-white text-sm font-semibold text-gray-700 hover:border-orange-300">
+          🔎 Buscar en el historial
+        </Link>
+        <Link href={`/portal/history/new?vehicle=${id}`} className="flex-1 text-center py-2.5 rounded-xl text-sm font-semibold text-white" style={{ backgroundColor: '#FF7316' }}>
+          + Registrar mantenimiento
+        </Link>
+      </div>
+
       {/* Work orders */}
       <h2 className="font-bold text-gray-900 text-lg mb-4">Historial técnico</h2>
 
