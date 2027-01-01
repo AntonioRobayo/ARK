@@ -271,6 +271,18 @@ export async function uploadFileToDrive(
   return res.json()
 }
 
+/** Best-effort cleanup so a failed DB insert does not leave an orphan file in Drive. */
+export async function deleteDriveFile(accessToken: string, fileId: string): Promise<void> {
+  try {
+    await fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+  } catch (err) {
+    console.error('[drive] could not delete orphan file', fileId, err)
+  }
+}
+
 // Thumbnail URL that works without auth when folder is public-viewer
 export function driveThumbnailUrl(fileId: string, size = 400): string {
   return `https://drive.google.com/thumbnail?id=${fileId}&sz=w${size}`

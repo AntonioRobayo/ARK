@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getSiteUrl } from '@/lib/siteUrl'
+import { getClientIp, rateLimitOrAllow } from '@/lib/rate-limit'
 
 export async function GET(req: NextRequest) {
+  if (!await rateLimitOrAllow(`findings-respond:${getClientIp(req)}`, 60, 10 * 60 * 1000)) {
+    return NextResponse.json({ error: 'Demasiadas solicitudes' }, { status: 429 })
+  }
   const base   = getSiteUrl()
   const token  = req.nextUrl.searchParams.get('token')
   const action = req.nextUrl.searchParams.get('action')
@@ -55,6 +59,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!await rateLimitOrAllow(`findings-respond:${getClientIp(req)}`, 30, 10 * 60 * 1000)) {
+    return NextResponse.json({ error: 'Demasiadas solicitudes' }, { status: 429 })
+  }
   const body = await req.json().catch(() => null)
   const token: string | undefined = body?.token
   const decisions: Record<string, 'approve_quote' | 'note_only'> = body?.decisions ?? {}

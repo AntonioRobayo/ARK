@@ -68,17 +68,28 @@ export function CsvImportClient({ units, existingSkus, importError, duplicateSku
   function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
+    // xlsx parses in the browser and its parser has known ReDoS/prototype-pollution advisories
+    if (file.size > 5 * 1024 * 1024) {
+      alert('El archivo supera 5 MB. Divídelo en partes más pequeñas.')
+      e.target.value = ''
+      return
+    }
     setFileName(file.name)
     const isXlsx = file.name.endsWith('.xlsx') || file.name.endsWith('.xls') ||
       file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     const reader = new FileReader()
     if (isXlsx) {
       reader.onload = ev => {
-        const data = ev.target?.result as ArrayBuffer
-        const wb = XLSX.read(data, { type: 'array' })
-        const ws = wb.Sheets[wb.SheetNames[0]]
-        const csv = XLSX.utils.sheet_to_csv(ws)
-        processCSV(csv)
+        try {
+          const data = ev.target?.result as ArrayBuffer
+          const wb = XLSX.read(data, { type: 'array' })
+          const ws = wb.Sheets[wb.SheetNames[0]]
+          const csv = XLSX.utils.sheet_to_csv(ws)
+          processCSV(csv)
+        } catch {
+          alert('No pudimos leer el archivo. Verifica que sea un Excel o CSV válido.')
+          setRows([])
+        }
       }
       reader.readAsArrayBuffer(file)
     } else {

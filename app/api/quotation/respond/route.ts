@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authorizeOnApproval } from '@/lib/authorizeOnApproval'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getClientIp, rateLimitOrAllow } from '@/lib/rate-limit'
 
 export async function GET(request: NextRequest) {
+  if (!await rateLimitOrAllow(`quotation-respond:${getClientIp(request)}`, 60, 10 * 60 * 1000)) {
+    return NextResponse.json({ error: 'Demasiadas solicitudes' }, { status: 429 })
+  }
   const token = request.nextUrl.searchParams.get('token')
   if (!token) return NextResponse.json({ error: 'Token requerido' }, { status: 400 })
 
@@ -59,6 +63,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!await rateLimitOrAllow(`quotation-respond:${getClientIp(request)}`, 30, 10 * 60 * 1000)) {
+    return NextResponse.json({ error: 'Demasiadas solicitudes' }, { status: 429 })
+  }
   const body = await request.json().catch(() => null)
   if (!body?.token || !body?.decisions) {
     return NextResponse.json({ error: 'Datos incompletos' }, { status: 400 })

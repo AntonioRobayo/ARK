@@ -86,7 +86,7 @@ export async function validateAdImageUpload(file: File): Promise<string | null> 
 /** Imágenes y videos — para adjuntos de órdenes de trabajo. */
 export async function validateDriveUpload(file: File): Promise<string | null> {
   if (file.size > DRIVE_MAX_BYTES) return 'El archivo supera el límite de 100 MB.'
-  const buf = new Uint8Array(await file.arrayBuffer())
+  const buf = new Uint8Array(await file.slice(0, 32).arrayBuffer())
   const detected = detectMimeType(buf)
   if (!detected || (!IMAGE_TYPES.has(detected) && !VIDEO_TYPES.has(detected))) {
     return 'Tipo de archivo no permitido. Solo se aceptan imágenes y videos.'
@@ -97,7 +97,7 @@ export async function validateDriveUpload(file: File): Promise<string | null> {
 /** Imágenes y PDFs — para documentos del manual del taller. */
 export async function validateManualUpload(file: File): Promise<string | null> {
   if (file.size > MANUAL_MAX_BYTES) return 'El archivo supera el límite de 20 MB.'
-  const buf = new Uint8Array(await file.arrayBuffer())
+  const buf = new Uint8Array(await file.slice(0, 32).arrayBuffer())
   const detected = detectMimeType(buf)
   if (!detected || (!IMAGE_TYPES.has(detected) && !DOC_TYPES.has(detected))) {
     return 'Tipo de archivo no permitido. Solo se aceptan imágenes y documentos PDF.'
