@@ -4,7 +4,7 @@ import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
 import { STATUS_LABEL, STATUS_COLOR, formatOtNumber } from '@/lib/work-order-utils'
 import type { WorkOrderStatus } from '@/types/database'
-import { recordCustomerMileage } from './actions'
+import { recordCustomerMileage, updateVehicleDocDates } from './actions'
 
 interface WorkOrderRow {
   id: string
@@ -29,7 +29,7 @@ interface VehicleRow {
 
 function getDocAlert(dateStr: string | null): { level: 'expired' | 'warning' | null; daysLeft: number } {
   if (!dateStr) return { level: null, daysLeft: Infinity }
-  const expiry = new Date(dateStr)
+  const expiry = new Date(`${dateStr}T00:00:00`)
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   expiry.setHours(0, 0, 0, 0)
@@ -106,6 +106,7 @@ export default async function VehicleHistoryPage({
   const logs = mileageLogs ?? []
   const lastMileage = logs[0]?.mileage ?? null
   const recordMileageAction = recordCustomerMileage.bind(null, id)
+  const updateDatesAction = updateVehicleDocDates.bind(null, id)
 
   return (
     <div>
@@ -140,33 +141,43 @@ export default async function VehicleHistoryPage({
           </div>
         </div>
 
-        {/* SOAT / Tecnomecánica rows */}
-        {(vRow.soat_expiry_date || vRow.tecnomecanica_expiry_date) && (
-          <div className="mt-4 pt-4 border-t border-gray-100 space-y-2">
-            {vRow.soat_expiry_date && (
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-gray-500">SOAT</span>
-                <span className={`font-medium ${
-                  soatAlert.level === 'expired' ? 'text-red-600' :
-                  soatAlert.level === 'warning' ? 'text-orange-600' : 'text-gray-700'
-                }`}>
-                  {formatDate(vRow.soat_expiry_date)}
-                </span>
-              </div>
-            )}
-            {vRow.tecnomecanica_expiry_date && (
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-gray-500">Tecnomecánica</span>
-                <span className={`font-medium ${
-                  tecnoAlert.level === 'expired' ? 'text-red-600' :
-                  tecnoAlert.level === 'warning' ? 'text-orange-600' : 'text-gray-700'
-                }`}>
-                  {formatDate(vRow.tecnomecanica_expiry_date)}
-                </span>
-              </div>
-            )}
+      </div>
+
+      {/* SOAT / Tecnomecánica, editable by the owner */}
+      <div className="rounded-2xl border border-gray-200 bg-white p-5 mb-5">
+        <h2 className="font-bold text-gray-900 text-base">Vencimientos</h2>
+        <p className="text-xs text-gray-500 mt-1 mb-4">
+          Registra las fechas y te avisaremos por correo 15 días antes, 7 días antes y el día del vencimiento.
+        </p>
+        <form action={updateDatesAction} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {[
+              { name: 'soat_expiry_date', label: 'SOAT', value: vRow.soat_expiry_date, alert: soatAlert },
+              { name: 'tecnomecanica_expiry_date', label: 'Tecnomecánica', value: vRow.tecnomecanica_expiry_date, alert: tecnoAlert },
+            ].map((doc) => (
+              <label key={doc.name} className="block min-w-0">
+                <span className="block text-sm text-gray-500 mb-1">{doc.label}</span>
+                <input
+                  key={doc.value ?? 'empty'}
+                  name={doc.name}
+                  type="date"
+                  defaultValue={doc.value ?? ''}
+                  className={`w-full px-3 py-2 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-orange-300 ${
+                    doc.alert.level === 'expired' ? 'border-red-300 text-red-700' :
+                    doc.alert.level === 'warning' ? 'border-orange-300 text-orange-700' : 'border-gray-300'
+                  }`}
+                />
+              </label>
+            ))}
           </div>
-        )}
+          <button
+            type="submit"
+            className="w-full sm:w-auto px-4 py-2 rounded-xl text-sm font-semibold text-white"
+            style={{ backgroundColor: '#FF7316' }}
+          >
+            Guardar fechas
+          </button>
+        </form>
       </div>
 
       {/* Alert banners for expiring/expired docs */}

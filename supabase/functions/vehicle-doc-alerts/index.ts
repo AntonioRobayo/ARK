@@ -1,6 +1,6 @@
 // Supabase Edge Function — vehicle-doc-alerts
 // Runs daily via cron. Sends SOAT / tecnomecánica expiry alerts to customers
-// whose documents expire in exactly 30 days, 7 days, or today (expired).
+// whose documents expire in exactly 15 days, 7 days, or today (expired).
 // Thresholds are checked as exact dates so a daily cron sends at most 3 alerts per document.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
@@ -22,8 +22,7 @@ function todayPlusDays(n: number): string {
   return d.toISOString().slice(0, 10)
 }
 
-const ALERT_DAYS = [0, 7, 30] // expiry exactly today, in 7 days, or in 30 days
-const alertDates = ALERT_DAYS.map(n => todayPlusDays(n))
+const ALERT_DAYS = [0, 7, 15] // expiry exactly today, in 7 days, or in 15 days
 
 // ─── Email send helper ────────────────────────────────────────────────────────
 
@@ -38,7 +37,7 @@ async function sendEmail(to: string, subject: string, html: string) {
   })
   if (!res.ok) {
     const body = await res.text()
-    console.error(`Resend error ${res.status}: ${body}`)
+    throw new Error(`Resend error ${res.status}: ${body}`)
   }
 }
 
@@ -128,7 +127,8 @@ Deno.serve(async (req) => {
   let tecnoSent = 0
   const errors: string[] = []
 
-  for (const alertDate of alertDates) {
+  // Computed per request: a warm instance would otherwise keep yesterday's dates
+  for (const alertDate of ALERT_DAYS.map(n => todayPlusDays(n))) {
     const daysLeft = Math.round(
       (new Date(alertDate).getTime() - new Date(todayPlusDays(0)).getTime()) / (1000 * 60 * 60 * 24)
     )
@@ -146,6 +146,8 @@ Deno.serve(async (req) => {
         .select('customer_id')
         .eq('vehicle_id', v.id)
 
+      // Same owner can be a customer of several workshops: one email per address
+      const notified = new Set<string>()
       for (const link of vcLinks ?? []) {
         const { data: customer } = await admin
           .from('customer')
@@ -154,7 +156,9 @@ Deno.serve(async (req) => {
           .is('deleted_at', null)
           .single()
 
-        if (!customer?.email) continue
+        const email = customer?.email?.trim().toLowerCase()
+        if (!customer || !email || notified.has(email)) continue
+        notified.add(email)
 
         try {
           const html = alertEmailHtml({
@@ -188,6 +192,8 @@ Deno.serve(async (req) => {
         .select('customer_id')
         .eq('vehicle_id', v.id)
 
+      // Same owner can be a customer of several workshops: one email per address
+      const notified = new Set<string>()
       for (const link of vcLinks ?? []) {
         const { data: customer } = await admin
           .from('customer')
@@ -196,7 +202,9 @@ Deno.serve(async (req) => {
           .is('deleted_at', null)
           .single()
 
-        if (!customer?.email) continue
+        const email = customer?.email?.trim().toLowerCase()
+        if (!customer || !email || notified.has(email)) continue
+        notified.add(email)
 
         try {
           const html = alertEmailHtml({
