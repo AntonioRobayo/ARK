@@ -3,6 +3,7 @@ import { Inter } from "next/font/google"
 import "./globals.css"
 import { SWRegister } from "./sw-register"
 import { InlineFormValidation } from '@/components/inline-form-validation'
+import { NumberFieldFocus } from '@/components/number-field-focus'
 import { NextIntlClientProvider } from 'next-intl'
 import { getLocale, getMessages } from 'next-intl/server'
 
@@ -50,6 +51,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <NextIntlClientProvider locale={locale} messages={messages}>
           <SWRegister />
           <InlineFormValidation />
+          <NumberFieldFocus />
           {children}
         </NextIntlClientProvider>
       </body>
