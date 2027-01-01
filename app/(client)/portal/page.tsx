@@ -25,6 +25,20 @@ const CUSTOMER_STAGE: Record<string, { label: string; color: string }> = {
   delivered_with_balance: { label: 'Entregado',                    color: 'bg-gray-100 text-gray-700' },
 }
 
+function docChip(label: string, dateStr: string | null) {
+  if (!dateStr) {
+    return { label, text: 'Sin registrar', cls: 'bg-gray-50 text-gray-400 border-gray-200' }
+  }
+  const expiry = new Date(`${dateStr}T00:00:00`)
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const days = Math.round((expiry.getTime() - today.getTime()) / 86400000)
+  const formatted = expiry.toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' })
+  if (days < 0) return { label, text: `Vencido · ${formatted}`, cls: 'bg-red-50 text-red-700 border-red-200' }
+  if (days <= 30) return { label, text: `${formatted} · ${days}d`, cls: 'bg-orange-50 text-orange-700 border-orange-200' }
+  return { label, text: formatted, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+}
+
 export default async function PortalHomePage() {
   const supabase = await createPortalClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -58,6 +72,7 @@ export default async function PortalHomePage() {
   let activeOTs: any[] = []
   let tenantMap: Record<string, string> = {}
   let vehicleCustomerMap: Record<string, string[]> = {} // vehicleId → [customerId, ...]
+  const latestMileage: Record<string, { mileage: number; recorded_at: string }> = {}
 
   if (customerIds.length > 0) {
     const [{ data: vcLinks }, { data: otData }, { data: tData }] = await Promise.all([
@@ -72,7 +87,7 @@ export default async function PortalHomePage() {
         .in('status', ACTIVE_STATUSES)
         .order('created_at', { ascending: false }),
       adminClient
-        .from('tenant')
+        .from('tenants')
         .select('id, name')
         .in('id', tenantIds),
     ])
@@ -86,12 +101,22 @@ export default async function PortalHomePage() {
     const vehicleIds = Object.keys(vehicleCustomerMap)
 
     if (vehicleIds.length > 0) {
-      const { data: vData } = await adminClient
-        .from('vehicle')
-        .select('id, plate, brand, model, year, color, vehicle_type')
-        .in('id', vehicleIds)
-        .order('created_at', { ascending: false })
+      const [{ data: vData }, { data: mileageRows }] = await Promise.all([
+        adminClient
+          .from('vehicle')
+          .select('id, plate, brand, model, year, color, vehicle_type, soat_expiry_date, tecnomecanica_expiry_date')
+          .in('id', vehicleIds)
+          .order('created_at', { ascending: false }),
+        adminClient
+          .from('vehicle_mileage_log')
+          .select('vehicle_id, mileage, recorded_at')
+          .in('vehicle_id', vehicleIds)
+          .order('recorded_at', { ascending: false }),
+      ])
       vehicles = vData ?? []
+      for (const row of mileageRows ?? []) {
+        if (!latestMileage[row.vehicle_id]) latestMileage[row.vehicle_id] = row
+      }
     }
 
     activeOTs = otData ?? []
@@ -190,29 +215,59 @@ export default async function PortalHomePage() {
             const linkedCustomerIds = vehicleCustomerMap[v.id] ?? []
             const linkedTenantIds = [...new Set(linkedCustomerIds.map((cid: string) => customerTenantMap[cid]).filter(Boolean))]
             const vShopNames = multiTenant ? linkedTenantIds.map((tid: string) => tenantMap[tid]).filter(Boolean) : []
+            const km = latestMileage[v.id]
+            const chips = [
+              docChip('SOAT', v.soat_expiry_date),
+              docChip('Tecnomecánica', v.tecnomecanica_expiry_date),
+            ]
             return (
             <Link
               key={v.id}
               href={`/portal/vehicles/${v.id}`}
-              className="flex items-center gap-4 p-4 rounded-2xl border border-gray-200 bg-white hover:border-orange-300 hover:shadow-sm transition-all"
+              className="block p-4 rounded-2xl border border-gray-200 bg-white hover:border-orange-300 hover:shadow-sm transition-all"
             >
-              <div className="flex-shrink-0">
-                <div className="px-3 py-1.5 rounded-lg border-2 font-mono font-bold text-base tracking-widest text-gray-900 bg-gray-50 min-w-[90px] text-center" style={{ borderColor: '#FF7316' }}>
-                  {v.plate?.toUpperCase() ?? '—'}
+              <div className="flex items-center gap-4">
+                <div className="flex-shrink-0">
+                  <div className="px-3 py-1.5 rounded-lg border-2 font-mono font-bold text-base tracking-widest text-gray-900 bg-gray-50 min-w-[90px] text-center" style={{ borderColor: '#FF7316' }}>
+                    {v.plate?.toUpperCase() ?? '—'}
+                  </div>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold text-gray-900 truncate">{v.brand} {v.model}</p>
+                  <p className="text-sm text-gray-500">
+                    {v.year ? `${v.year}` : ''}{v.color ? ` · ${v.color}` : ''}
+                    {vShopNames.length > 0 && (
+                      <span className="block text-xs text-gray-400 mt-0.5">{vShopNames.join(' · ')}</span>
+                    )}
+                  </p>
+                </div>
+                <svg className="flex-shrink-0 w-5 h-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                </svg>
+              </div>
+              <div className="mt-3 pt-3 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {chips.map((c) => (
+                  <div key={c.label} className={`rounded-xl border px-3 py-2 ${c.cls}`}>
+                    <p className="text-[10px] font-semibold uppercase tracking-wide opacity-70">{c.label}</p>
+                    <p className="text-xs font-semibold mt-0.5">{c.text}</p>
+                  </div>
+                ))}
+                <div className="rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-gray-700">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Kilometraje</p>
+                  <p className="text-xs font-semibold mt-0.5">
+                    {km ? (
+                      <>
+                        {km.mileage.toLocaleString('es-CO')} km
+                        <span className="font-normal text-gray-400">
+                          {' · '}{new Date(km.recorded_at).toLocaleDateString('es', { day: '2-digit', month: 'short' })}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-gray-400 font-normal">Sin registrar</span>
+                    )}
+                  </p>
                 </div>
               </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-gray-900 truncate">{v.brand} {v.model}</p>
-                <p className="text-sm text-gray-500">
-                  {v.year ? `${v.year}` : ''}{v.color ? ` · ${v.color}` : ''}
-                  {vShopNames.length > 0 && (
-                    <span className="block text-xs text-gray-400 mt-0.5">{vShopNames.join(' · ')}</span>
-                  )}
-                </p>
-              </div>
-              <svg className="flex-shrink-0 w-5 h-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-              </svg>
             </Link>
             )
           })}

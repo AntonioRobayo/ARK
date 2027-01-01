@@ -51,6 +51,64 @@ const RESPONSE_LABEL: Record<string, string> = {
   pending:       'Sin respuesta',
 }
 
+const PART_CONDITION: Record<string, { label: string; color: string }> = {
+  new:     { label: 'Nuevo',  color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  used:    { label: 'Usado',  color: 'bg-amber-50 text-amber-700 border-amber-200' },
+  damaged: { label: 'Dañado', color: 'bg-red-50 text-red-700 border-red-200' },
+}
+
+interface Photo {
+  id: string
+  section: string
+  drive_file_id: string
+  drive_thumb_url: string | null
+  original_name: string
+}
+
+function PhotoGrid({ photos }: { photos: Photo[] }) {
+  if (photos.length === 0) return <p className="text-xs text-gray-400">Sin fotos</p>
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      {photos.map((p) => (
+        <a
+          key={p.id}
+          href={`https://drive.google.com/file/d/${p.drive_file_id}/view`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <img
+            src={p.drive_thumb_url ?? `https://drive.google.com/thumbnail?id=${p.drive_file_id}&sz=w200`}
+            alt={p.original_name}
+            className="w-full aspect-square object-cover rounded-xl border border-gray-100"
+          />
+        </a>
+      ))}
+    </div>
+  )
+}
+
+function SectionCard({ icon, title, count, children }: {
+  icon: string
+  title: string
+  count: number
+  children: React.ReactNode
+}) {
+  return (
+    <div className="rounded-2xl border border-gray-200 bg-white p-5 mb-5">
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <p className="text-sm font-semibold text-gray-700">
+          <span className="mr-1.5" aria-hidden>{icon}</span>
+          {title}
+        </p>
+        {count > 0 && (
+          <span className="text-xs text-gray-400 shrink-0">{count} {count === 1 ? 'foto' : 'fotos'}</span>
+        )}
+      </div>
+      {children}
+    </div>
+  )
+}
+
 function getPipelineStep(status: WorkOrderStatus): number {
   return PIPELINE.findIndex(step => (step.statuses as string[]).includes(status))
 }
@@ -64,13 +122,20 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
 
   const adminClient = createAdminClient()
 
-  const [{ data: ot }, { data: findings }, { data: photos }, { data: quotations }] = await Promise.all([
+  const [
+    { data: ot },
+    { data: findings },
+    { data: photos },
+    { data: quotations },
+    { data: customerParts },
+    { data: custodyItems },
+  ] = await Promise.all([
     adminClient
       .from('work_order')
       .select(`
         id, number, status, created_at, closed_at, vehicle_id, tenant_id,
         reception_notes, estimated_delivery_at,
-        vehicle:vehicle_id(plate, brand, model, customer_id),
+        vehicle:vehicle_id(plate, brand, model),
         technician:technician_id(first_name, last_name)
       `)
       .eq('id', id)
@@ -85,7 +150,7 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
       .from('work_order_drive_attachment')
       .select('id, section, drive_file_id, drive_thumb_url, original_name')
       .eq('work_order_id', id)
-      .in('section', ['recepcion', 'trabajo', 'entrega'])
+      .in('section', ['recepcion', 'repuestos_cliente', 'custodia', 'trabajo', 'entrega'])
       .order('created_at', { ascending: true }),
     adminClient
       .from('quotation')
@@ -93,6 +158,15 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
       .eq('work_order_id', id)
       .eq('status', 'approved')
       .order('created_at', { ascending: true }),
+    adminClient
+      .from('work_order_customer_part')
+      .select('id, description, quantity, condition, notes')
+      .eq('work_order_id', id)
+      .order('created_at', { ascending: true }),
+    adminClient
+      .from('custody_item')
+      .select('id, description, location')
+      .eq('work_order_id', id),
   ])
 
   if (!ot) notFound()
@@ -101,14 +175,24 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
   const vehicle = Array.isArray(ot.vehicle) ? ot.vehicle[0] : ot.vehicle as any
   const technician = Array.isArray(ot.technician) ? ot.technician[0] : ot.technician as any
 
-  if (!vehicle?.customer_id) notFound()
-
-  const [{ data: customer }, { data: tenant }] = await Promise.all([
-    adminClient.from('customer').select('email').eq('id', vehicle.customer_id).single(),
-    adminClient.from('tenant').select('name').eq('id', (ot as any).tenant_id).single(),
+  const [{ data: byUser }, { data: byEmail }, { data: tenant }] = await Promise.all([
+    adminClient.from('customer').select('id').eq('app_user_id', user.id).is('deleted_at', null),
+    adminClient.from('customer').select('id').eq('email', user.email).is('deleted_at', null),
+    adminClient.from('tenants').select('name').eq('id', (ot as any).tenant_id).single(),
   ])
 
-  if (customer?.email?.toLowerCase() !== user.email.toLowerCase()) notFound()
+  const userCustomerIds = [...new Set([...(byUser ?? []), ...(byEmail ?? [])].map((c: any) => c.id))]
+  if (userCustomerIds.length === 0) notFound()
+
+  const { data: vehicleLink } = await adminClient
+    .from('vehicle_customer')
+    .select('customer_id')
+    .eq('vehicle_id', ot.vehicle_id)
+    .in('customer_id', userCustomerIds)
+    .limit(1)
+    .maybeSingle()
+
+  if (!vehicleLink) notFound()
 
   const shopName = (tenant as any)?.name ?? null
 
@@ -119,7 +203,15 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
   const isClosed = status === 'closed' || status === 'warranty'
 
   const notifiedFindings = findings ?? []
-  const visiblePhotos = photos ?? []
+  const allPhotos = (photos ?? []) as Photo[]
+  const photosIn = (section: string) => allPhotos.filter((p) => p.section === section)
+  const receptionPhotos = photosIn('recepcion')
+  const partPhotos = photosIn('repuestos_cliente')
+  const custodyPhotos = photosIn('custodia')
+  const workPhotos = photosIn('trabajo')
+  const deliveryPhotos = photosIn('entrega')
+  const parts = customerParts ?? []
+  const custody = custodyItems ?? []
   const approvedQuotations = quotations ?? []
 
   return (
@@ -320,35 +412,71 @@ export default async function OTTrackingPage({ params }: { params: Promise<{ id:
         </div>
       )}
 
-      {/* Photos */}
-      {visiblePhotos.length > 0 && (
-        <div className="rounded-2xl border border-gray-200 bg-white p-5 mb-5">
-          <p className="text-sm font-semibold text-gray-700 mb-3">Fotos del servicio</p>
-          <div className="grid grid-cols-3 gap-2">
-            {visiblePhotos.map((p: any) => (
-              <a
-                key={p.id}
-                href={`https://drive.google.com/file/d/${p.drive_file_id}/view`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <img
-                  src={p.drive_thumb_url ?? `https://drive.google.com/thumbnail?id=${p.drive_file_id}&sz=w200`}
-                  alt={p.original_name}
-                  className="w-full aspect-square object-cover rounded-xl border border-gray-100"
-                />
-              </a>
-            ))}
-          </div>
-        </div>
+      {/* Reception: notes + intake photos */}
+      {(ot.reception_notes || receptionPhotos.length > 0) && (
+        <SectionCard icon="📥" title="Recepción del vehículo" count={receptionPhotos.length}>
+          {ot.reception_notes && (
+            <p className="text-sm text-gray-600 leading-relaxed mb-3">{ot.reception_notes}</p>
+          )}
+          <PhotoGrid photos={receptionPhotos} />
+        </SectionCard>
       )}
 
-      {/* Reception notes */}
-      {ot.reception_notes && (
-        <div className="rounded-2xl border border-gray-200 bg-white p-5 mb-5">
-          <p className="text-sm font-semibold text-gray-700 mb-2">Observaciones al ingreso</p>
-          <p className="text-sm text-gray-600 leading-relaxed">{ot.reception_notes}</p>
-        </div>
+      {(parts.length > 0 || partPhotos.length > 0) && (
+        <SectionCard icon="🔩" title="Repuestos que entregaste" count={partPhotos.length}>
+          {parts.length > 0 && (
+            <ul className="space-y-2 mb-3">
+              {parts.map((part: any) => {
+                const condition = PART_CONDITION[part.condition]
+                return (
+                  <li key={part.id} className="flex items-start justify-between gap-3 text-sm">
+                    <div className="min-w-0">
+                      <p className="text-gray-800">
+                        {part.description}
+                        {part.quantity > 1 && <span className="text-gray-400"> × {part.quantity}</span>}
+                      </p>
+                      {part.notes && <p className="text-xs text-gray-400 mt-0.5">{part.notes}</p>}
+                    </div>
+                    {condition && (
+                      <span className={`shrink-0 text-xs font-semibold px-1.5 py-0.5 rounded border ${condition.color}`}>
+                        {condition.label}
+                      </span>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          <PhotoGrid photos={partPhotos} />
+        </SectionCard>
+      )}
+
+      {(custody.length > 0 || custodyPhotos.length > 0) && (
+        <SectionCard icon="🎒" title="Objetos en custodia" count={custodyPhotos.length}>
+          {custody.length > 0 && (
+            <ul className="space-y-2 mb-3">
+              {custody.map((item: any) => (
+                <li key={item.id} className="text-sm">
+                  <p className="text-gray-800">{item.description}</p>
+                  {item.location && <p className="text-xs text-gray-400 mt-0.5">Guardado en: {item.location}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <PhotoGrid photos={custodyPhotos} />
+        </SectionCard>
+      )}
+
+      {workPhotos.length > 0 && (
+        <SectionCard icon="🔧" title="Trabajo realizado" count={workPhotos.length}>
+          <PhotoGrid photos={workPhotos} />
+        </SectionCard>
+      )}
+
+      {deliveryPhotos.length > 0 && (
+        <SectionCard icon="✅" title="Entrega" count={deliveryPhotos.length}>
+          <PhotoGrid photos={deliveryPhotos} />
+        </SectionCard>
       )}
     </div>
   )
