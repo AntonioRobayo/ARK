@@ -17,6 +17,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS vehicle_plate_unique
   ON public.vehicle(UPPER(plate))
   WHERE plate IS NOT NULL AND plate != '';
 
--- Allow any authenticated user to read vehicles (global)
-CREATE POLICY "authenticated_read_vehicle" ON public.vehicle
-  FOR SELECT TO authenticated USING (true);
+-- Vehicles are global rows, but direct access is scoped to the owning customer's tenant.
+-- Portal and cross-tenant reads go through the admin client (bypasses RLS).
+CREATE POLICY "vehicle_tenant" ON public.vehicle
+  FOR ALL USING (customer_id IN (SELECT id FROM public.customer WHERE tenant_id = get_tenant_id()));

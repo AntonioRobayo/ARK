@@ -76,10 +76,10 @@ ALTER TABLE public.cash_event_log ENABLE ROW LEVEL SECURITY;
 
 -- AdminClient bypasses RLS; estas políticas protegen acceso directo
 CREATE POLICY "cash_session_tenant" ON public.cash_session
-  FOR ALL USING (true) WITH CHECK (true);
+  FOR ALL USING (tenant_id = get_tenant_id()) WITH CHECK (tenant_id = get_tenant_id());
 
 CREATE POLICY "cash_movement_tenant" ON public.cash_movement
-  FOR ALL USING (true) WITH CHECK (true);
+  FOR ALL USING (tenant_id = get_tenant_id()) WITH CHECK (tenant_id = get_tenant_id());
 
 CREATE POLICY "cash_event_log_tenant" ON public.cash_event_log
-  FOR ALL USING (true) WITH CHECK (true);
+  FOR ALL USING (tenant_id = get_tenant_id()) WITH CHECK (tenant_id = get_tenant_id());

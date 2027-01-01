@@ -49,31 +49,9 @@ export async function GET(req: NextRequest) {
     })
   }
 
-  // Legacy: direct action links from old emails
-  if (!['approve_quote', 'note_only'].includes(action ?? '')) {
-    return NextResponse.redirect(`${base}/findings/thanks?action=invalid`)
-  }
-
-  const { data: findings } = await admin
-    .from('work_order_finding')
-    .select('id, status')
-    .eq('response_token', token)
-    .eq('status', 'notified')
-
-  if (!findings || findings.length === 0) {
-    return NextResponse.redirect(`${base}/findings/thanks?action=already`)
-  }
-
-  await admin
-    .from('work_order_finding')
-    .update({
-      status: action as string,
-      customer_response: action as string,
-      customer_responded_at: new Date().toISOString(),
-    })
-    .eq('response_token', token)
-
-  return NextResponse.redirect(`${base}/findings/thanks?action=${action}`)
+  // Legacy links from old emails carried an action. GET must not change state
+  // (mail scanners prefetch links), so send the customer to the confirmation page.
+  return NextResponse.redirect(`${base}/findings/respond/${encodeURIComponent(token)}`)
 }
 
 export async function POST(req: NextRequest) {

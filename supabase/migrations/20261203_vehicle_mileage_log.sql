@@ -16,4 +16,5 @@ CREATE INDEX IF NOT EXISTS vehicle_mileage_log_vehicle_idx
 ALTER TABLE vehicle_mileage_log ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "authenticated_read_vehicle_mileage_log"
-  ON vehicle_mileage_log FOR SELECT TO authenticated USING (true);
+  ON vehicle_mileage_log FOR SELECT TO authenticated
+  USING (tenant_id = get_tenant_id());
