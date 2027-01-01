@@ -15,6 +15,7 @@ import { OTGallery } from '@/components/work-orders/OTGallery'
 import { FindingsSection } from '@/components/work-orders/FindingsSection'
 import { CustomerPartsSection } from '@/components/work-orders/CustomerPartsSection'
 import { AreaRouteSection } from '@/components/work-orders/AreaRouteSection'
+import type { WorkSessionEntry } from '@/components/work-orders/PhaseTimeLog'
 import { AutoRefreshOnce } from '@/components/work-orders/AutoRefreshOnce'
 
 export default async function WorkOrderDetailPage({
@@ -121,7 +122,7 @@ export default async function WorkOrderDetailPage({
 
   if (!ot) notFound()
 
-  const [{ data: tenantUsers }, { data: activeSessions }] = await Promise.all([
+  const [{ data: tenantUsers }, { data: assignments }] = await Promise.all([
     adminClient
       .from('user_profile')
       .select('id, first_name, last_name')
@@ -130,19 +131,28 @@ export default async function WorkOrderDetailPage({
       .order('first_name', { ascending: true }),
     adminClient
       .from('ot_assignment')
-      .select('id, area_id, ot_work_session(id, ended_at)')
-      .eq('work_order_id', id)
-      .eq('status', 'in_progress'),
+      .select('id, area_id, technician_id, ot_work_session(id, started_at, ended_at)')
+      .eq('work_order_id', id),
   ])
 
   // Map: area_id → { assignmentId, sessionId } para las sesiones activas
   const activeSessionByArea: Record<string, { assignmentId: string; sessionId: string }> = {}
-  for (const asgn of activeSessions ?? []) {
-    const sessions = Array.isArray(asgn.ot_work_session) ? asgn.ot_work_session : [asgn.ot_work_session]
-    const openSession = sessions.find((s: { id: string; ended_at: string | null } | null) => s && !s.ended_at)
+  const sessionsByArea: Record<string, WorkSessionEntry[]> = {}
+  for (const asgn of assignments ?? []) {
+    const sessions: any[] = [asgn.ot_work_session ?? []].flat()
+    for (const s of sessions) {
+      (sessionsByArea[asgn.area_id] ??= []).push({
+        id: s.id, startedAt: s.started_at, endedAt: s.ended_at, technicianId: asgn.technician_id,
+      })
+    }
+    const openSession = sessions.find(s => !s.ended_at)
     if (openSession) {
       activeSessionByArea[asgn.area_id] = { assignmentId: asgn.id, sessionId: openSession.id }
     }
+  }
+
+  for (const list of Object.values(sessionsByArea)) {
+    list.sort((a, b) => a.startedAt.localeCompare(b.startedAt))
   }
 
   // Check if Drive is enabled for this tenant
@@ -351,6 +361,7 @@ export default async function WorkOrderDetailPage({
             areas={(workshopAreas ?? []) as any[]}
             users={(tenantUsers ?? []) as any[]}
             activeSessionByArea={activeSessionByArea}
+            sessionsByArea={sessionsByArea}
           />
 
           {/* Hallazgos de diagnóstico */}

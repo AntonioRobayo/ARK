@@ -9,6 +9,8 @@ import {
 } from '@/app/(dashboard)/work-orders/[id]/area-route-actions'
 import { pauseWorkSession, startPhaseWorkSession } from '@/app/(dashboard)/taller/work-session-actions'
 
+import { PhaseTimeLog, type WorkSessionEntry } from './PhaseTimeLog'
+
 const STATUS_LABEL: Record<string, string> = {
   pending: 'Pendiente',
   in_progress: 'En proceso',
@@ -54,9 +56,11 @@ interface Props {
   areas: WorkshopArea[]
   users: TenantUser[]
   activeSessionByArea?: Record<string, { assignmentId: string; sessionId: string }>
+  sessionsByArea?: Record<string, WorkSessionEntry[]>
 }
 
-export function AreaRouteSection({ otId, otNumber, phases, areas, users, activeSessionByArea = {} }: Props) {
+export function AreaRouteSection({ otId, otNumber, phases, areas, users, activeSessionByArea = {}, sessionsByArea = {} }: Props) {
+  const technicianNames = Object.fromEntries(users.map(u => [u.id, `${u.first_name} ${u.last_name ?? ''}`.trim()]))
   const addFormRef = useRef<HTMLFormElement>(null)
   const [isPending, startTransition] = useTransition()
   const [optimisticPhases, applyOptimistic] = useOptimistic(
@@ -243,17 +247,15 @@ export function AreaRouteSection({ otId, otNumber, phases, areas, users, activeS
                     )}
                     {phase.started_at && (
                       <span className="text-xs text-gray-300">
-                        {phase.status === 'completed'
-                          ? 'Completado'
-                          : phase.status === 'in_progress' && runningByArea[phase.area_id]
-                            ? 'Iniciado'
-                            : 'Disponible desde'}{' '}
+                        {phase.status === 'completed' ? 'Completado' : 'Disponible desde'}{' '}
                         {new Date(phase.completed_at ?? phase.started_at!).toLocaleDateString('es-CO', {
                           day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
                         })}
                       </span>
                     )}
                   </div>
+
+                  <PhaseTimeLog sessions={sessionsByArea[phase.area_id] ?? []} technicianNames={technicianNames} />
                 </div>
               </div>
             </div>
